@@ -25,6 +25,14 @@ classdef Genotype < handle
         MASKSIZE     = [1500 , 100000] % Cut-off area for objects in image
         %         PDPROPERTIES = {'Area', 'BoundingBox', 'PixelList', 'Centroid', 'WeightedCentroid', 'Orientation'};
         PDPROPERTIES = {'Area', 'BoundingBox', 'PixelList', 'WeightedCentroid', 'Orientation'};
+        CACHESIZE    = 3               % Frames kept in FrameCache
+    end
+
+    properties (Access = private, Transient = true)
+        %% Recently read frames, so the same frame is not re-read from disk
+        % and re-thresholded for every crop. Transient: never saved to .mat.
+        FrameCache = struct('key', {}, 'raw', {}, 'bw', {}, 'obs', {}, ...
+            'segdef', {})
     end
 
     %% ------------------------- Primary Methods ---------------------------- %%
@@ -299,35 +307,12 @@ classdef Genotype < handle
             % Grayscale image at index [can be a range of images]
             [img , obs] = deal([]);
             try
-                imgs = searchImageStore(obj.ImageStore, idx);
-                switch req
-                    case 'gray'
-                        % Keep grayscale image(s) and force to be double
-                        if iscell(imgs)
-                            img = cellfun(@(i) double(i), ...
-                                imgs, 'UniformOutput', 0);
-                        else
-                            img = double(imgs);
-                        end
-                    case 'bw'
-                        % Segment to binary mask(s)
-                        if isempty(obj.SegDefaults)
-                            obj.SegDefaults = obj.setSegDefaults;
-                        end
-
-                        smth = obj.SegDefaults.SmoothFilter;
-                        sz   = obj.SegDefaults.MinMaxObject;
-                        sens = obj.SegDefaults.Sensitivity;
-                        mth  = obj.SegDefaults.Method;
-
-                        if iscell(imgs)
-                            [img , obs] = cellfun(@(x) ...
-                                segmentObjectsHQ(x, smth, sz, sens, mth), ...
-                                imgs, 'UniformOutput', 0);
-                        else
-                            [img , obs] = segmentObjectsHQ( ...
-                                imgs, smth, sz, sens, mth);
-                        end
+                if isnumeric(idx) && isscalar(idx)
+                    % Single frames go through the frame cache
+                    [img , obs] = obj.getCachedImage(idx, req);
+                else
+                    imgs        = searchImageStore(obj.ImageStore, idx);
+                    [img , obs] = obj.convertImage(imgs, req);
                 end
             catch
                 fprintf(2, 'Error requesting image [%d|%s]\n', idx, req);
@@ -809,4 +794,101 @@ classdef Genotype < handle
             obj.Seedlings = sdls;
         end
     end
+
+    %% --------------------------- Frame Cache ------------------------------ %%
+    methods (Access = private)
+        function [img , obs] = convertImage(obj, imgs, req)
+            %% Convert image(s) read from the ImageStore to the requested type
+            [img , obs] = deal([]);
+            switch req
+                case 'gray'
+                    % Keep grayscale image(s) and force to be double
+                    if iscell(imgs)
+                        img = cellfun(@(i) double(i), ...
+                            imgs, 'UniformOutput', 0);
+                    else
+                        img = double(imgs);
+                    end
+                case 'bw'
+                    % Segment to binary mask(s)
+                    if isempty(obj.SegDefaults)
+                        obj.SegDefaults = obj.setSegDefaults;
+                    end
+
+                    smth = obj.SegDefaults.SmoothFilter;
+                    sz   = obj.SegDefaults.MinMaxObject;
+                    sens = obj.SegDefaults.Sensitivity;
+                    mth  = obj.SegDefaults.Method;
+
+                    if iscell(imgs)
+                        [img , obs] = cellfun(@(x) ...
+                            segmentObjectsHQ(x, smth, sz, sens, mth), ...
+                            imgs, 'UniformOutput', 0);
+                    else
+                        [img , obs] = segmentObjectsHQ( ...
+                            imgs, smth, sz, sens, mth);
+                    end
+            end
+        end
+
+        function [img , obs] = getCachedImage(obj, idx, req)
+            %% Return a single frame, reading and thresholding it at most once
+            % Frames are keyed by file path. Masks are recomputed if the
+            % segmentation defaults have changed since they were cached.
+            try
+                key = obj.ImageStore.Files{idx};
+            catch
+                key = '';
+            end
+
+            if isempty(key)
+                % No file path to key on: read without caching
+                imgs        = searchImageStore(obj.ImageStore, idx);
+                [img , obs] = obj.convertImage(imgs, req);
+                return;
+            end
+
+            ci = find(strcmp(key, {obj.FrameCache.key}), 1);
+            if isempty(ci)
+                raw = searchImageStore(obj.ImageStore, idx);
+                if isempty(raw)
+                    % Failed read: behave as without the cache
+                    [img , obs] = obj.convertImage(raw, req);
+                    return;
+                end
+                ent = struct('key', key, 'raw', raw, 'bw', [], ...
+                    'obs', [], 'segdef', []);
+            else
+                ent = obj.FrameCache(ci);
+            end
+
+            switch req
+                case 'gray'
+                    [img , obs] = obj.convertImage(ent.raw, 'gray');
+                case 'bw'
+                    if isempty(obj.SegDefaults)
+                        obj.SegDefaults = obj.setSegDefaults;
+                    end
+
+                    if isempty(ent.segdef) || ~isequal(ent.segdef, obj.SegDefaults)
+                        [ent.bw , ent.obs] = obj.convertImage(ent.raw, 'bw');
+                        ent.segdef         = obj.SegDefaults;
+                    end
+
+                    img = ent.bw;
+                    obs = ent.obs;
+                otherwise
+                    [img , obs] = obj.convertImage(ent.raw, req);
+            end
+
+            % Most recently used frame goes last; drop the oldest beyond CACHESIZE
+            if ~isempty(ci); obj.FrameCache(ci) = []; end
+            obj.FrameCache(end+1) = ent;
+            nc = numel(obj.FrameCache);
+            if nc > obj.CACHESIZE
+                obj.FrameCache(1 : nc - obj.CACHESIZE) = [];
+            end
+        end
+    end
+
 end
