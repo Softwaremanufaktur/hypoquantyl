@@ -50,6 +50,8 @@ deployment on distributed computing servers provided by
     (estimated GB per worker) and `cfrac` (largest share of CPU cores) in
     `hypoquantyl_parameters_script.m`. Raise `wmem` if workers run out of
     memory.
+  - To measure `wmem` for your images, see
+    [Measuring RAM per parallel worker](#measuring-ram-per-parallel-worker).
 
 - **MATLAB Version**: <br />
   This tool was developed on Matlab **R2018a** to **R2022b**. Versions
@@ -179,6 +181,96 @@ constants required to run this program *[64 MB]*.
 
    On a conventional personal laptop with **8 cores** and no use of parallel
    processing, a single seedling may take over **5 hours**.
+
+#### Measuring RAM per parallel worker
+When running with `par = 1`, HypoQuantyl starts as many workers as fit in
+the free RAM, based on `wmem` (estimated GB per worker) in
+`hypoquantyl_parameters_script.m`. A short test,
+[tests/measureWorkerMemory.m](tests/measureWorkerMemory.m), measures the right
+value for your images. It runs one frame of segmentation and one frame pair of
+tracking on a single worker and reports the peak memory. It takes a few
+minutes and works on Linux, macOS and Windows.
+
+The value depends on the image size and on `HQ.mat`, not on what the images
+show. Re-run the test when either changes.
+
+**One-click way (recommended):**
+1. In MATLAB, open [run_memory_test.m](run_memory_test.m) from the
+   HypoQuantyl folder (double-click it in the **Current Folder** panel, or use
+   **Open**).
+2. Press the green **Run** button in the toolbar.
+3. Choose the folder with the image frames, then the `HQ.mat` file.
+4. Wait a few minutes. A window then shows the recommended `wmem` and asks
+   whether to write it into `hypoquantyl_parameters_script.m`. Click **Yes**
+   and you're done.
+
+It sets up the MATLAB path itself and remembers the folders you picked for the
+next run. The full report is in the Command Window (see step 3 below for how to
+read it), and all numbers are left in the variable `R`.
+
+**Typing the commands instead:**
+
+1. **Tell MATLAB where the code is.** In the **Command Window** (the panel
+   with the `>>` prompt), type the following with your own path and press
+   Enter. MATLAB forgets this when it closes, so repeat it after a restart.
+
+   ```matlab
+   addpath(genpath('/Users/yourname/Documents/hypoquantyl'));
+   ```
+
+   On Windows, paths look like `'C:\Users\yourname\Documents\hypoquantyl'`.
+
+2. **Start the test.** Type, again with your own paths:
+
+   ```matlab
+   R = measureWorkerMemory('images', '/Users/yourname/Documents/analysis_folder', ...
+       'hq', '/Users/yourname/Documents/analysis_folder/HQ.mat');
+   ```
+
+   - `images`: the folder with the image frames. The test searches its
+     subfolders and uses the first folder that holds at least two images. To
+     test a specific dataset, point it straight at the folder that contains
+     the `.TIF` files.
+   - `hq`: the full path to `HQ.mat`.
+
+   MATLAB shows **Busy** in the bottom-left corner while the test runs. Any
+   open parallel pool is closed first, so the test worker runs alone.
+
+3. **Read the result.** When the test finishes, the Command Window shows
+   something like this (example numbers):
+
+   ```
+   Peak overall:          1.55 GB
+
+   Recommended wmem:      1.9 GB [peak + 20%]
+   With this wmem, this machine would start 6 workers [14.2 GB free now, 8 cores].
+   The client also holds all 96 frames during tracking: about 3.7 GB.
+
+   Set in hypoquantyl_parameters_script.m:
+       wmem = 1.9;
+   ```
+
+   - **Recommended wmem** is the worker's peak memory plus a 20% safety
+     margin.
+   - The **client** line is the main MATLAB session's own memory for holding
+     all frames during tracking. It comes on top of the workers' memory.
+   - On **macOS** there is no exact peak, so memory is checked several times
+     a second and very short spikes can be missed. The 20% margin covers
+     this. Linux and Windows report the exact peak.
+   - All numbers are also returned in `R`.
+
+4. **Use the number.** Open `hypoquantyl_parameters_script.m` (double-click it
+   in the **Current Folder** panel), change the line `wmem = 2;` to the
+   recommended value, and save. From then on, parallel runs start as many
+   workers as fit in memory.
+
+**Common messages:**
+- *"Compiled ba_interp2_c not found…"*: a fast helper is not compiled for
+  this computer (likely on Apple Silicon Macs or Windows). The test still
+  works, but the full pipeline will run slower there.
+- *"Image folder not found"* or *"No folder with at least two images"*: the
+  path is wrong. On a Mac, right-click the folder in Finder, hold the Option
+  key, choose **Copy … as Pathname**, and paste it between the quotes.
 
 ---
 

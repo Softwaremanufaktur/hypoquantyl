@@ -79,6 +79,8 @@ for frm1 = 1 : nfrms
                 ipct, ppct, pdsk, pdres, pdlt, psymax, pitrs, ptolf, ptolx);
         end
     else
+        % Midline curves and patch grid are shared by all points of this pair
+        ctx = trackingContext(msrc, mtrg, dsk, dres);
         for pct = 1 : npcts
             % Initial percentages to evaluate first frame
             ipct = ipcts(pct);
@@ -87,7 +89,7 @@ for frm1 = 1 : nfrms
             fprintf(['| Frame %d to %d of %02d | Point %02d of %02d | ' ...
                 'eul %d | '], frm1, frm2, nfrms, pct, npcts, eul);
             F{frm1,pct} = trackMidline(isrc, itrg, msrc, mtrg, ...
-                ipct, ppct, dsk, dres, dlt, symax, itrs, tolf, tolx);
+                ipct, ppct, dsk, dres, dlt, symax, itrs, tolf, tolx, ctx);
         end
     end
 
@@ -152,9 +154,10 @@ function f = trackFramePair(isrc, itrg, msrc, mtrg, ipcts, ppcts, dsk, dres, dlt
 %% trackFramePair: track every midline point from one frame to the next
 npcts = numel(ipcts);
 f     = cell(1, npcts);
+ctx   = trackingContext(msrc, mtrg, dsk, dres);
 for pct = 1 : npcts
     f{pct} = trackMidline(isrc, itrg, msrc, mtrg, ipcts(pct), ppcts{pct}, ...
-        dsk, dres, dlt, symax, itrs, tolf, tolx);
+        dsk, dres, dlt, symax, itrs, tolf, tolx, ctx);
 end
 end
 
