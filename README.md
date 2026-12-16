@@ -169,6 +169,8 @@ constants required to run this program *[64 MB]*.
 
 4. Analysis of Results **[to-do]**
    - Results are stored in the location set as the output directory (`odir`).
+   - To see them, open [show_results.m](show_results.m) in MATLAB and press
+     **Run** (see [Viewing results](#viewing-results)).
 
 
 #### NOTE ABOUT PERFORMANCE
@@ -303,9 +305,23 @@ The report is saved as `profiling/profile_report.zip` and opens in the Profiler
 window. Click the **Self Time** column header to see which functions take the
 most time.
 
+#### Viewing results
+HypoQuantyl saves its results as `.mat` files in the output directory
+(`odir`), one folder per step: `output/<date>/segmentation`, `remapping` and
+`tracking`. Opening a `.mat` file in MATLAB only loads its variables into the
+**Workspace** panel; no window opens. The variables are nested data, not
+tables or pictures.
+
+To see the result, open [show_results.m](show_results.m) in MATLAB and press
+**Run**, then choose the tracking file (`<date>_tracking_<experiment>_<N>genotypes.mat`
+in the `tracking` folder). A figure shows the mean velocity (left) and mean
+REGR (right) along the hypocotyl over time: the same plot as the Analysis
+section of [tests/hypoquantyl_testing_script.m](tests/hypoquantyl_testing_script.m).
+The plot is also saved as a PNG image next to the `.mat` file.
+
 #### Undoing changes made by the one-click scripts
 The one-click scripts (`run_memory_test.m`, `compile_mex.m`,
-`run_profile.m`) add HypoQuantyl to the MATLAB search path only while they run
+`run_profile.m`, `show_results.m`) add HypoQuantyl to the MATLAB search path only while they run
 and put the path back as it was when they finish. They change nothing else in
 MATLAB or on the computer, except for the following, each of which can be
 undone:
@@ -315,7 +331,8 @@ undone:
 | `helpers/compiled/ba_interp2_c.<ext>` (the built helper) | `compile_mex.m` | Delete the file. HypoQuantyl goes back to the slower `interp2`. |
 | MATLAB's choice of C++ compiler (only if `compile_mex.m` printed *"Selected … as MATLAB's C++ compiler"*) | `compile_mex.m` | In the Command Window: `delete(fullfile(prefdir, ['mex_C++_' computer('arch') '.xml']))`. MATLAB picks a compiler again the next time one is needed. To choose a different one instead: `mex -setup C++`. |
 | Apple's compiler tools (installed by hand) | you, following `compile_mex.m` | Usually best left installed: other tools, such as `git`, use them. To remove them, in Terminal: `sudo rm -rf /Library/Developer/CommandLineTools` |
-| Remembered folders and files in the dialogs | `run_memory_test.m`, `run_profile.m` | In the Command Window: `rmpref('HypoQuantyl')` |
+| Remembered folders and files in the dialogs | `run_memory_test.m`, `run_profile.m`, `show_results.m` | In the Command Window: `rmpref('HypoQuantyl')` |
+| `<file>_velocity_regr.png` next to a tracking result | `show_results.m` | Delete the image. |
 | The `wmem` value in `hypoquantyl_parameters_script.m` (only if you clicked **Yes**) | `run_memory_test.m` | Set `wmem` back to `2`, or restore the file with git. |
 | The `profiling` folder (sample data copy and report) | `run_profile.m` | Delete the folder. |
 
