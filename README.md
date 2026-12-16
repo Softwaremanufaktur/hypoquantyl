@@ -264,10 +264,42 @@ read it), and all numbers are left in the variable `R`.
 **Common messages:**
 - *"Compiled ba_interp2_c not found…"*: a fast helper is not compiled for
   this computer (likely on Apple Silicon Macs or Windows). The test still
-  works, but the full pipeline will run slower there.
+  works, but the full pipeline will run slower there. See
+  [Compiling the fast interpolation helper](#compiling-the-fast-interpolation-helper).
 - *"Image folder not found"* or *"No folder with at least two images"*: the
   path is wrong. On a Mac, right-click the folder in Finder, hold the Option
   key, choose **Copy … as Pathname**, and paste it between the quotes.
+
+#### Compiling the fast interpolation helper
+Tracking samples images with `ba_interp2`. Its fast compiled version ships for
+Linux and Intel Macs only. On other computers, such as Apple Silicon Macs and
+Windows, MATLAB's much slower `interp2` is used instead, and MATLAB shows an
+orange *"Warning: Compiled ba_interp2_c not found…"* in the Command Window the
+first time tracking runs. `interp2` also handles image borders slightly
+differently, so compiling the helper makes results match those on Linux.
+
+To check, type `exist('ba_interp2_c')` in the Command Window: `3` means it is
+there, `0` means it is missing.
+
+**One-click way:** open [compile_mex.m](compile_mex.m) in MATLAB and press
+**Run**. It checks whether the fast version already works, checks for a C++
+compiler (and explains how to install a free one if missing), then builds
+`helpers/compiled/ba_interp2_c.<ext>` and tests it. Share the built file, for
+example by committing it to the repository, so others with the same kind of
+computer do not need to compile it.
+
+#### Profiling a run
+To find out where the time goes, open [run_profile.m](run_profile.m) in MATLAB
+and press **Run**. It asks for the sample data zip (`single_seedling.zip`) and
+`HQ.mat`, unzips the data into a `profiling` folder in the HypoQuantyl folder
+(not tracked by git), keeps only the first 10 frames, and runs HypoQuantyl on
+them without parallel workers under the MATLAB profiler. This can take 30 to 60
+minutes or more on a laptop. Your own `hypoquantyl_parameters_script.m` is not
+changed: the run uses a copy in the `profiling` folder.
+
+The report is saved as `profiling/profile_report.zip` and opens in the Profiler
+window. Click the **Self Time** column header to see which functions take the
+most time.
 
 ---
 
