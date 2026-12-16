@@ -24,6 +24,10 @@ halfCores  = ceil(allCores / 2);
 if nargin < 1; nCores = halfCores; end
 if nargin < 2; testOn = 0;         end
 
+% Worker counts must be whole numbers, or the existing pool never matches and
+% gets torn down and rebuilt on every call
+nCores = round(nCores);
+
 %% Light it Up or Shut it Down
 if nCores == 0
     %% Close the pool if selecting 0 cores
@@ -63,9 +67,11 @@ end
 
 function P = startPool(nCores, testOn)
 %% Start it up!
-P = parcluster;
-set(P, 'NumWorkers', nCores);
-parpool(P);
+C = parcluster;
+set(C, 'NumWorkers', nCores);
+
+% Keep the pool alive between pipeline stages instead of restarting it
+P = parpool(C, nCores, 'IdleTimeout', Inf);
 
 % Test it out
 if testOn; testparfor(100); end
