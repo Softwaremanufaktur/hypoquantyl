@@ -49,14 +49,30 @@ function Z = ba_interp2(F, X, Y, method)
 % (c) 2008 Brian Amberg
 % http://www.brian-amberg.de/
 if nargin < 4; method = 'linear'; end
-try
-    % Try compiled version
-    Z = ba_interp2_c(F, X, Y, method);
-catch
+
+% Look for the compiled version once, instead of letting every call throw and
+% catch an error when it is missing (this is called thousands of times a frame)
+persistent hasMex
+if isempty(hasMex)
+    hasMex = exist('ba_interp2_c', 'file') == 3;
+    if ~hasMex
+        warning('ba_interp2:noMex', ['Compiled ba_interp2_c not found for ' ...
+            'this platform: using interp2, which is much slower and handles ' ...
+            'image borders differently. To compile it, run in ' ...
+            'helpers/compiled:  mex -O ba_interp2.cpp -output ba_interp2_c']);
+    end
+end
+
+if hasMex
+    try
+        % Try compiled version
+        Z = ba_interp2_c(F, X, Y, method);
+    catch
+        % Default to matlab's interp2
+        Z = interp2(F, X, Y, method);
+    end
+else
     % Default to matlab's interp2
-    % error('ERROR: The mex file was not compiled. Use  $ mex -O ba_interp2.cpp      to compile it');
-    % fprintf('ERROR: The mex file was not compiled. Use  $ mex -O ba_interp2.cpp to compile it');
-    % fprintf('%s not compiled, defaulting to interp2\n', mfilename);
     Z = interp2(F, X, Y, method);
 end
 end

@@ -39,16 +39,17 @@ for fn = fieldnames(args)'
 end
 
 % ---------------------------------------------------------------------------- %
-% Prep domain [disk]
-[scls , doms , dszs] = setupParams('myShps', 1, ...
-    'diskScale', [dsk , dsk], 'diskDomain', [dres , dres]);
-scl  = scls{1};
-rdom = doms{1};
-dsz  = dszs{1};
-
-% Get fiber bundle of midline
-ws   = fiberBundle1d(msrc);
-wt   = fiberBundle1d(mtrg);
+% Prep domain [disk] and fiber bundles of midlines. These are the same for every
+% point of a frame pair, so callers can build them once with trackingContext.
+if isempty(ctx) || ctx.dsk ~= dsk || ctx.dres ~= dres || ...
+        ~isequal(ctx.msrc, msrc) || ~isequal(ctx.mtrg, mtrg)
+    ctx = trackingContext(msrc, mtrg, dsk, dres);
+end
+scl  = ctx.scl;
+rdom = ctx.rdom;
+dsz  = ctx.dsz;
+ws   = ctx.ws;
+wt   = ctx.wt;
 zs   = ws.eval(psrc, 'normalized');
 zsrc = [zs(:,1:2,3) , zs(:,1:2,1) , zs(:,1:2,2)];
 vsrc = zsrc(1:2);
@@ -61,7 +62,11 @@ dsrc           = [(xsrc(1:2,:))' - vsrc , ones(size(xsrc,2),1)];
 S      = makeOperations;
 dstc   = @(mid,v) (squeeze(mid.eval(v(1), 'normalized')) * S(v(2),1) * dsrc')';
 dsmpl  = @(img,mid,v) sampleDomain(img,dstc(mid,v));
-dgrade = @(is,ms,it,mt,ps)@(tp) norm(dsmpl(is,ms,[ps,1]) - dsmpl(it,mt,tp));
+
+% The source patch is fixed during the search, so sample it once rather than on
+% every evaluation of the objective
+psmpl  = dsmpl(isrc, ws, [psrc , 1]);
+dgrade = @(tp) norm(psmpl - dsmpl(itrg, wt, tp));
 
 % d for lower bound --> 20 pixels [should be distance to previous point]
 % [UPDATE 05.04.2023] Don't allow any negative velocities
@@ -98,7 +103,7 @@ ub = [wt.getApexLength(alen - dlt) , symax];
 % Minimization optimization to find optimial percentage on target
 topts = optimset('Display', 'off', 'MaxIter', itrs, ...
     'TolFun', tolf, 'TolX', tolx);
-fa    = patternsearch(dgrade(isrc, ws, itrg, wt, psrc), [psrc , symin], ...
+fa    = patternsearch(dgrade, [psrc , symin], ...
     [], [], [], [], lb, ub, [], topts);
 tpt   = wt.evalCurve(fa(1), 'normalized');
 
@@ -167,6 +172,7 @@ p.addOptional('tolx', 1e-8); % Termination tolerance for x-value
 p.addOptional('ppct', []);   % Percentage for previous point
 p.addOptional('dlt', 20);    % Default distance to set lower bound above point
 p.addOptional('fidx', 0);    % Figure handle index
+p.addOptional('ctx', []);    % Shared set-up from trackingContext
 
 % Parse arguments and output into structure
 p.parse(varargin{1}{:});
