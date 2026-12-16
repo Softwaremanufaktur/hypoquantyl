@@ -50,6 +50,15 @@ deployment on distributed computing servers provided by
     (estimated GB per worker) and `cfrac` (largest share of CPU cores) in
     `hypoquantyl_parameters_script.m`. Raise `wmem` if workers run out of
     memory.
+  - To measure `wmem` for your images, run the short test in
+    [tests/measureWorkerMemory.m](tests/measureWorkerMemory.m). It runs one
+    frame of segmentation and one frame pair of tracking on a single worker,
+    reports the peak memory, and recommends a `wmem` value. It works on Linux,
+    macOS and Windows. Re-run it when the image size or `HQ.mat` changes.
+     ```matlab
+     R = measureWorkerMemory('images', '/path/to/analysis_folder/single', ...
+         'hq', '/path/to/analysis_folder/HQ.mat');
+     ```
 
 - **MATLAB Version**: <br />
   This tool was developed on Matlab **R2018a** to **R2022b**. Versions
