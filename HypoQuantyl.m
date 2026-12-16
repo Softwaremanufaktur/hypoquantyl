@@ -18,6 +18,16 @@ fprintf('Selection: type (%s) | condition (%s) | genotype (%s)\n', ...
     tset, cset, gset);
 fprintf(['Misc: verbosity (%d) | save (%d) | ' ...
     'parallel (%d) [%02d cores]\n'], vrb, sav, par, ncores);
+
+% Start the parallel pool once for the whole pipeline, with as many workers as
+% fit in both the cores and the free RAM
+if par
+    [nwrk , ~ , memfree] = hqWorkerCount(wmem, cfrac);
+    fprintf(['Parallel: %d workers [%.01f GB free | %.01f GB per worker | ' ...
+        '%d%% of %d cores max]\n'], nwrk, memfree, wmem, ...
+        round(100 * cfrac), ncores);
+    setupParpool(nwrk, 0);
+end
 fprintf('%s\nDONE! Loaded %d parameters [%.03f sec]\n%s\n', ...
     sprB, numel(who), mytoc(ti), sprA);
 
