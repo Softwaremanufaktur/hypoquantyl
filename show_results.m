@@ -64,8 +64,12 @@ try
     enm = regexp(bnm, '_tracking_(.+?)(_\d+genotypes)?$', 'tokens', 'once');
     if isempty(enm); enm = bnm; else; enm = enm{1}; end
 
+    % A new figure number, not one of the open figures. With no figure open,
+    % findall returns an empty placeholder that has no Number property.
     figs = findall(groot, 'Type', 'figure');
-    fidx = max([0 ; [figs.Number]']) + 1; % a new figure, not an open one
+    nums = [];
+    if ~isempty(figs); nums = [figs.Number]; end
+    fidx = max([0 , nums]) + 1;
     rows = [1 , 2 , 1];
     vrng = [0 , 0.3 , 4]; % [min , max , values_to_show]
     rrng = [0 , 8 , 5];   % [min , max , values_to_show]
@@ -73,9 +77,10 @@ try
     fcnv = {2 , fns.frm2hr , fns.hr2frm};
     fblu = 0;
 
+    % Create the figure first: the plotting helper only switches to it
+    fig = figure(fidx);
     showTrackingProcessing(VVU, VRU, fixtitle(enm), fidx, ...
         rows, fblu, vrng, rrng, fsz, fcnv);
-    fig = figure(fidx);
     drawnow;
 
     %% Save the plot next to the .mat file
