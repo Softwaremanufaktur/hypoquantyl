@@ -69,29 +69,28 @@ for gi = 1 : ngens
 
     fprintf('\n\n%s\n%s\n\n\n%s | %d Frames | %d Seedlings\n\n\n%s\n%s', ...
         sprB, sprB, gttl, gen.TotalImages, fsdl, sprB, sprB);
-    for ns = asdls
-        sidx  = sidxs(ns);
-        s     = sdls(ns);
-        h     = s.MyHypocotyl;
-        nhyps = h.Lifetime;
+    % ------------------------------------------------------------------------ %
+    % Crop upper images and lower masks for all seedlings, frame by frame.
+    % Seedlings share the same image files, so going frame by frame lets each
+    % frame be read and thresholded once (Genotype caches it) instead of once
+    % per seedling.
+    hyps   = arrayfun(@(x) x.MyHypocotyl, sdls, 'UniformOutput', 0);
+    nhyps  = cellfun(@(x) x.Lifetime, hyps);
+    UIMGS  = cell(mhyps, nsdls);
+    LMSKS  = cell(mhyps, nsdls);
+    tc     = tic;
+    fprintf('\n\n%s | Cropping %d Frames for %d Seedlings\n', ...
+        gttl, mhyps, numel(asdls));
+    for hidx = ihyp : mhyps
+        for ns = asdls
+            if hidx > nhyps(ns); continue; end
+            sidx = sidxs(ns);
+            h    = hyps{ns};
 
-        % -------------------------------------------------------------------- %
-        % For each frame
-        fhyp  = nhyps;
-        ahyps = ihyp : fhyp;
-
-        ts = tic;
-        fprintf('\n\n%s | Seedling %d of %d | %d Frames\n', ...
-            gttl, sidx, fsdl, fhyp);
-
-        % Collect all upper images and lower masks first
-        [uimgs , lmsks] = deal(cell(numel(ahyps),1));
-        for hi = 1 : numel(ahyps)
-            hidx = ahyps(hi);
             % ---------------------- Upper Region ---------------------------- %
             if vrb; fprintf('\nUpper Hypocotyl '); end
             try
-                uimgs{hi} = h.getImage( ...
+                UIMGS{hidx,ns} = h.getImage( ...
                     hidx, 'gray', 'upper', [], mbuf, abuf, scl);
 
                 if vrb
@@ -101,13 +100,13 @@ for gi = 1 : ngens
             catch
                 fprintf(2, ['| %s | %s | gidx %02d | sidx %02d | hidx %02d | ' ...
                     '[No upper image] |\n'], mfilename, gttl, gidx, sidx, hidx);
-                uimgs{hi} = [];
+                UIMGS{hidx,ns} = [];
             end
 
-            % ---------------------- Upper Region ---------------------------- %
+            % ---------------------- Lower Region ---------------------------- %
             if vrb; fprintf('Lower Hypocotyl '); end
             try
-                lmsks{hi} = h.getImage( ...
+                LMSKS{hidx,ns} = h.getImage( ...
                     hidx, 'bw', 'lower', [], mbuf, abuf, scl);
 
                 if vrb
@@ -117,9 +116,29 @@ for gi = 1 : ngens
             catch
                 fprintf(2, ['| %s | %s | gidx %02d | sidx %02d | hidx %02d | ' ...
                     '[No lower mask] |\n'], mfilename, gttl, gidx, sidx, hidx);
-                lmsks{hi} = [];
+                LMSKS{hidx,ns} = [];
             end
         end
+    end
+    fprintf('\n%s | Cropped all frames [%.03f sec]\n', gttl, toc(tc));
+
+    % ------------------------------------------------------------------------ %
+    % Segment each seedling
+    for ns = asdls
+        sidx  = sidxs(ns);
+
+        % -------------------------------------------------------------------- %
+        % For each frame
+        fhyp  = nhyps(ns);
+        ahyps = ihyp : fhyp;
+
+        ts = tic;
+        fprintf('\n\n%s | Seedling %d of %d | %d Frames\n', ...
+            gttl, sidx, fsdl, fhyp);
+
+        % This seedling's upper images and lower masks, in frame order
+        uimgs = UIMGS(ahyps, ns);
+        lmsks = LMSKS(ahyps, ns);
 
         % ---------------------- Parallel Segmentation ----------------------- %
         if par
@@ -157,8 +176,10 @@ for gi = 1 : ngens
             end
         end
 
-        % Free this seedling's images before loading the next one
+        % Free this seedling's crops once segmented
         clear uimgs lmsks;
+        UIMGS(:,ns) = {[]};
+        LMSKS(:,ns) = {[]};
 
         fprintf(['\n\nFINISHED SEEDLING %d of %d (%s) | ' ...
             '%d Frames [%.03f sec]\n\n%s'], ...
