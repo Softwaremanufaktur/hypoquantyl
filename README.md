@@ -187,7 +187,11 @@ constants required to run this program *[64 MB]*.
 #### Measuring RAM per parallel worker
 When running with `par = 1`, HypoQuantyl starts as many workers as fit in
 the free RAM, based on `wmem` (estimated GB per worker) in
-`hypoquantyl_parameters_script.m`. A short test,
+`hypoquantyl_parameters_script.m`: (free RAM − 1 GB) ÷ `wmem`, at most `cfrac`
+of the CPU cores. The 1 GB is kept back for the main MATLAB session and the
+system. On macOS, free RAM is counted like Activity Monitor does, so memory
+used for cached files counts as free. Closing other programs before a run
+gives more workers. A short test,
 [tests/measureWorkerMemory.m](tests/measureWorkerMemory.m), measures the right
 value for your images. It runs one frame of segmentation and one frame pair of
 tracking on a single worker and reports the peak memory. It takes a few

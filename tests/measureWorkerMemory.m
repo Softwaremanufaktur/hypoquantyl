@@ -122,13 +122,22 @@ fprintf('Peak, tracking:      %6.02f GB [%s]\n', gb(ptrk), tres);
 peak = max([pseg , ptrk , pexact], [], 'omitnan');
 wmem = ceil(gb(peak) * (1 + args.margin) * 10) / 10;
 
+% Count workers as a real run would: with the test worker closed, since its
+% memory is handed back as soon as it ends
+if args.keepPool
+    pnote = ', test worker still open';
+else
+    delete(gcp('nocreate'));
+    pause(2); % give the system a moment to take the memory back
+    pnote = '';
+end
 [nwrk , ncores , memfree] = hqWorkerCount(wmem, args.cfrac);
 
 fprintf('Peak overall:        %6.02f GB\n', gb(peak));
 fprintf('\nRecommended wmem:    %6.01f GB [peak + %d%%]\n', ...
     wmem, round(100 * args.margin));
 fprintf(['With this wmem, this machine would start %d workers ' ...
-    '[%.01f GB free now, %d cores].\n'], nwrk, memfree, ncores);
+    '[%.01f GB free now%s, %d cores].\n'], nwrk, memfree, pnote, ncores);
 fprintf('\nSet in hypoquantyl_parameters_script.m:\n    wmem = %.01f;\n\n', wmem);
 
 if ~trkok
