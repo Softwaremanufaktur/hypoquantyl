@@ -278,8 +278,10 @@ orange *"Warning: Compiled ba_interp2_c not found…"* in the Command Window the
 first time tracking runs. `interp2` also handles image borders slightly
 differently, so compiling the helper makes results match those on Linux.
 
-To check, type `exist('ba_interp2_c')` in the Command Window: `3` means it is
-there, `0` means it is missing.
+To check whether it is there, run `compile_mex.m` (below): it says so and
+stops if nothing needs doing. With HypoQuantyl on the MATLAB path, typing
+`exist('ba_interp2_c')` in the Command Window also works: `3` means it is there,
+`0` means it is missing.
 
 **One-click way:** open [compile_mex.m](compile_mex.m) in MATLAB and press
 **Run**. It checks whether the fast version already works, checks for a C++
@@ -300,6 +302,22 @@ changed: the run uses a copy in the `profiling` folder.
 The report is saved as `profiling/profile_report.zip` and opens in the Profiler
 window. Click the **Self Time** column header to see which functions take the
 most time.
+
+#### Undoing changes made by the one-click scripts
+The one-click scripts (`run_memory_test.m`, `compile_mex.m`,
+`run_profile.m`) add HypoQuantyl to the MATLAB search path only while they run
+and put the path back as it was when they finish. They change nothing else in
+MATLAB or on the computer, except for the following, each of which can be
+undone:
+
+| What | Made by | How to undo |
+|---|---|---|
+| `helpers/compiled/ba_interp2_c.<ext>` (the built helper) | `compile_mex.m` | Delete the file. HypoQuantyl goes back to the slower `interp2`. |
+| MATLAB's choice of C++ compiler (only if `compile_mex.m` printed *"Selected … as MATLAB's C++ compiler"*) | `compile_mex.m` | In the Command Window: `delete(fullfile(prefdir, ['mex_C++_' computer('arch') '.xml']))`. MATLAB picks a compiler again the next time one is needed. To choose a different one instead: `mex -setup C++`. |
+| Apple's compiler tools (installed by hand) | you, following `compile_mex.m` | Usually best left installed: other tools, such as `git`, use them. To remove them, in Terminal: `sudo rm -rf /Library/Developer/CommandLineTools` |
+| Remembered folders and files in the dialogs | `run_memory_test.m`, `run_profile.m` | In the Command Window: `rmpref('HypoQuantyl')` |
+| The `wmem` value in `hypoquantyl_parameters_script.m` (only if you clicked **Yes**) | `run_memory_test.m` | Set `wmem` back to `2`, or restore the file with git. |
+| The `profiling` folder (sample data copy and report) | `run_profile.m` | Delete the folder. |
 
 ---
 

@@ -16,6 +16,7 @@
 % Number of frames to keep per image stack [more frames: longer run]
 nkeep = 10;
 
+oldpath = path; % put back when done
 odir0 = pwd;
 try
     %% Add HypoQuantyl to the MATLAB path [without the .git folder]
@@ -171,6 +172,10 @@ catch err
             'Profiling run', 'modal'));
     end
 end
+
+% Put the MATLAB search path back as it was, so HypoQuantyl's functions
+% cannot get in the way of other projects
+path(oldpath);
 
 function lns = setParam(lns, name, val)
 %% setParam: set 'name = value;' on the first uncommented line for name

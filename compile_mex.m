@@ -1,3 +1,4 @@
+function compile_mex
 %% compile_mex: one-click build of the fast interpolation helper
 % Open this file in MATLAB and press the green Run button.
 %
@@ -11,6 +12,13 @@
 %
 % Share the built file (for example, commit it to the repository) so others
 % with the same kind of computer do not need to compile it.
+%
+% The MATLAB search path is put back as it was when this finishes, so
+% HypoQuantyl's functions cannot get in the way of other projects.
+
+% Put the search path back as it was when this function ends, however it ends
+oldpath = path;
+rst     = onCleanup(@() path(oldpath)); %#ok<NASGU>
 
 try
     %% Add HypoQuantyl to the MATLAB path [without the .git folder]
@@ -58,10 +66,12 @@ try
 
     %% 2) Is a C++ compiler set up?
     cc = mex.getCompilerConfigurations('C++', 'Selected');
+    didSetup = false;
     if isempty(cc)
         % Picks the compiler by itself if exactly one is installed
         try mex('-setup', 'C++'); catch; end
-        cc = mex.getCompilerConfigurations('C++', 'Selected');
+        cc       = mex.getCompilerConfigurations('C++', 'Selected');
+        didSetup = ~isempty(cc);
     end
 
     if isempty(cc)
@@ -87,6 +97,11 @@ try
         return;
     end
     fprintf('Using compiler: %s\n', cc.Name);
+    if didSetup
+        fprintf(['Selected %s as MATLAB''s C++ compiler. This is saved in ' ...
+            'MATLAB''s settings; the README explains how to undo it.\n'], ...
+            cc.Name);
+    end
 
     %% 3) Build and test
     fprintf('Compiling %s ...\n', src);
@@ -111,6 +126,7 @@ catch err
     uiwait(errordlg({'Compiling stopped with an error:', '', err.message, ...
         '', 'Details are in the Command Window.'}, 'Compile fast helper', ...
         'modal'));
+end
 end
 
 function ok = tryFast(fn, works)
