@@ -71,6 +71,9 @@ ttolf = 1e-8; % Patch matching tolerance function
 ttolx = 1e-8; % Patch matching x tolerance
 dlt   = 20;   % Max tracking distance lower bound
 eul   = 1;    % Use Eulerian tracking
+rust  = 0;    % Track with the Rust tool [1] instead of MATLAB [0]: much
+              % faster, results close but not identical. Build it once
+              % with build_rust.m [see rust/README.md]
 
 % Post-Processing Tracking Parameters
 nlc   = 1;                         % Non-Linear Constraints

@@ -4,6 +4,7 @@ function HQ = HypoQuantyl
 ti = tic;
 fprintf('\n%s\nReading through hypoquantyl_parameters_script...\n%s\n', sprA, sprB);
 run('hypoquantyl_parameters_script.m');
+if ~exist('rust', 'var'); rust = 0; end % older parameter scripts: track in MATLAB
 
 % Finish path to images
 cinn = dir2(pprintf(sprintf('%s%s%s', path_to_data, filesep, tset)));
@@ -250,7 +251,7 @@ T = trackingToCondor(GIMGS, GMIDS, enms, gnms, gidxs, sidxs, ...
     'itrs', itrs, 'tolf', ttolf, 'tolx', ttolx, 'dlt', dlt, 'eul', eul, ...
     'nlc', nlc, 'lb', lb, 'ub', ub, 'tol', tol, 'smth', tsmth, 'ltrp', ltrp, ...
     'othr', othr, 'vrng', vrng, 'fmax', fmax, 'ki', ki, 'ni', ni, ...
-    'kdate', edate, 'tdir', [], 'sav', 0, 'par', par);
+    'kdate', edate, 'tdir', [], 'sav', 0, 'par', par, 'rust', rust);
 
 % Extract Tracking Results
 Tb = cellfun(@(x) x.T, T, 'UniformOutput', 0);
