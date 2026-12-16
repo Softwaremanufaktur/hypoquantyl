@@ -194,6 +194,22 @@ minutes and works on Linux, macOS and Windows.
 The value depends on the image size and on `HQ.mat`, not on what the images
 show. Re-run the test when either changes.
 
+**One-click way (recommended):**
+1. In MATLAB, open [run_memory_test.m](run_memory_test.m) from the
+   HypoQuantyl folder (double-click it in the **Current Folder** panel, or use
+   **Open**).
+2. Press the green **Run** button in the toolbar.
+3. Choose the folder with the image frames, then the `HQ.mat` file.
+4. Wait a few minutes. A window then shows the recommended `wmem` and asks
+   whether to write it into `hypoquantyl_parameters_script.m`. Click **Yes**
+   and you're done.
+
+It sets up the MATLAB path itself and remembers the folders you picked for the
+next run. The full report is in the Command Window (see step 3 below for how to
+read it), and all numbers are left in the variable `R`.
+
+**Typing the commands instead:**
+
 1. **Tell MATLAB where the code is.** In the **Command Window** (the panel
    with the `>>` prompt), type the following with your own path and press
    Enter. MATLAB forgets this when it closes, so repeat it after a restart.
