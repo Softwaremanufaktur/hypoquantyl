@@ -28,10 +28,17 @@ try
 
     %%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
     % Run Tracking
-    F = trackingWholeCurve(gimgs, gmids, npcts, 'ifrm', ifrm, ...
-        'ffrm', ffrm, 'skp', skp, 'dsk', dsk, 'dres', dres, 'symin', symin, ...
-        'symax', symax, 'itrs', itrs, 'tolf', tolf, 'tolx', tolx, ...
-        'dlt', dlt, 'eul', eul, 'par', par);
+    targs = {'ifrm', ifrm, 'ffrm', ffrm, 'skp', skp, 'dsk', dsk, ...
+        'dres', dres, 'symin', symin, 'symax', symax, 'itrs', itrs, ...
+        'tolf', tolf, 'tolx', tolx, 'dlt', dlt, 'eul', eul, 'par', par};
+    if rust
+        % Compiled Rust tool: all cores, no toolboxes [results close to,
+        % but not identical with, trackingWholeCurve]
+        F = hqTrackRust(gimgs, gmids, npcts, targs{:}, ...
+            'name', sprintf('%s seedling %d', GenotypeName, SeedlingIndex));
+    else
+        F = trackingWholeCurve(gimgs, gmids, npcts, targs{:});
+    end
 
     %%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
     % Process Tracking
@@ -115,6 +122,7 @@ p.addOptional('kdate', tdate);
 p.addOptional('tdir', []);
 p.addOptional('sav', 1);
 p.addOptional('par', 0);
+p.addOptional('rust', 0); % Track with the Rust tool [hqTrackRust]
 
 % Parse arguments and output into structure
 p.parse(varargin{1}{:});

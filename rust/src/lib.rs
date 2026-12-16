@@ -1,0 +1,18 @@
+//! HypoQuantyl in Rust.
+//!
+//! A port of the MATLAB pipeline, part by part. Done so far: tracking of
+//! midline points between frames (`trackingWholeCurve.m` and the functions it
+//! calls). Each module names the MATLAB files it replaces.
+//!
+//! Results are close to MATLAB's but not bit-identical: MATLAB's
+//! `patternsearch` is closed source, so the optimizer here follows its
+//! documented defaults, and small differences in rounding can lead the search
+//! to a slightly different end point.
+
+pub mod curve;
+pub mod domain;
+pub mod image;
+pub mod io;
+pub mod matlab;
+pub mod optim;
+pub mod tracking;

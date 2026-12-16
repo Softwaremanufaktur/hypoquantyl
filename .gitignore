@@ -3,3 +3,7 @@
 *.swp
 *.mat
 profiling/
+
+# Rust build output
+rust/private/
+rust/target/

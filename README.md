@@ -323,6 +323,19 @@ REGR (right) along the hypocotyl over time: the same plot as the Analysis
 section of [tests/hypoquantyl_testing_script.m](tests/hypoquantyl_testing_script.m).
 The plot is also saved as a PNG image next to the `.mat` file.
 
+#### Faster tracking with Rust (experimental)
+HypoQuantyl is being rewritten in Rust, part by part, to run faster and,
+once finished, without MATLAB. Tracking is done: it uses all CPU cores and
+needs neither the Parallel Computing Toolbox nor the Global Optimization
+Toolbox. Its results are close to MATLAB's but not identical.
+
+1. Install Rust once from [rustup.rs](https://rustup.rs).
+2. In MATLAB, open [build_rust.m](build_rust.m) and press **Run**.
+3. Set `rust = 1;` in `hypoquantyl_parameters_script.m`.
+
+Details, the status of the rewrite and how to compare with MATLAB:
+[rust/README.md](rust/README.md).
+
 #### Undoing changes made by the one-click scripts
 The one-click scripts (`run_memory_test.m`, `compile_mex.m`,
 `run_profile.m`, `show_results.m`) add HypoQuantyl to the MATLAB search path only while they run
@@ -339,6 +352,7 @@ undone:
 | `<file>_velocity_regr.png` next to a tracking result | `show_results.m` | Delete the image. |
 | The `wmem` value in `hypoquantyl_parameters_script.m` (only if you clicked **Yes**) | `run_memory_test.m` | Set `wmem` back to `2`, or restore the file with git. |
 | The `profiling` folder (sample data copy and report) | `run_profile.m` | Delete the folder. |
+| The built Rust tool (`rust/private`) | `build_rust.m` | Delete the folder `rust/private`, and set `rust = 0;`. Rust itself is removed with `rustup self uninstall` in Terminal. |
 
 ---
 
