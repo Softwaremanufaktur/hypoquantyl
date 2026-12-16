@@ -11,6 +11,7 @@
 % The folders picked are remembered for the next run. Results are left in the
 % variable R in the workspace.
 
+oldpath = path; % put back when done
 try
     %% 1) Add HypoQuantyl to the MATLAB path [without the .git folder]
     hqdir = fileparts(mfilename('fullpath'));
@@ -94,3 +95,7 @@ catch err
             'Worker memory test', 'modal'));
     end
 end
+
+% Put the MATLAB search path back as it was, so HypoQuantyl's functions
+% cannot get in the way of other projects
+path(oldpath);
