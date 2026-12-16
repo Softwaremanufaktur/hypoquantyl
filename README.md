@@ -46,6 +46,10 @@ deployment on distributed computing servers provided by
   **>12 CPU cores** to ensure stability.
 
   - **8+ GB RAM** minimum, and **24+ GB** if using `parallel` flag.
+    With `par = 1`, the number of workers is capped by free RAM: set `wmem`
+    (estimated GB per worker) and `cfrac` (largest share of CPU cores) in
+    `hypoquantyl_parameters_script.m`. Raise `wmem` if workers run out of
+    memory.
 
 - **MATLAB Version**: <br />
   This tool was developed on Matlab **R2018a** to **R2022b**. Versions

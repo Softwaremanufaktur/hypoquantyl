@@ -39,6 +39,19 @@ ppcts = cell(1, npcts);
 %
 tf = tic;
 F  = cell(nfrms, npcts);
+
+if par && eul
+    % Eulerian points do not depend on the previous frame, so each frame pair
+    % runs as one job on one worker. Each pair's images are sent once, to one
+    % worker, instead of to every worker, and workers never wait on each other.
+    F = trackPairsParallel(gimgs, gmids, nfrms, ipcts, ppcts, ...
+        dsk, dres, dlt, symax, itrs, tolf, tolx);
+
+    fprintf('Tracked %02d frames [%.02f min]\n%s\n', ...
+        nfrms, mytoc(tf, 'min'), sprB);
+    return;
+end
+
 for frm1 = 1 : nfrms
     frm2 = frm1 + 1;
     isrc = gimgs{frm1};
@@ -92,6 +105,57 @@ end
 
 fprintf('Tracked %02d frames [%.02f min]\n%s\n', ...
     nfrms, mytoc(tf, 'min'), sprB);
+end
+
+function F = trackPairsParallel(gimgs, gmids, nfrms, ipcts, ppcts, varargin)
+%% trackPairsParallel: track frame pairs as separate jobs on the parallel pool
+% At most 2 jobs per worker are queued at once. Queued jobs hold a copy of their
+% images, so this keeps client memory bounded however many frames there are.
+pool  = gcp;
+nmax  = 2 * pool.NumWorkers;
+npcts = numel(ipcts);
+F     = cell(nfrms, npcts);
+futs  = parallel.FevalFuture.empty(0, 1);
+frms  = zeros(0, 1);
+nxt   = 1;
+ndone = 0;
+
+try
+    while ndone < nfrms
+        % Keep the queue topped up
+        while nxt <= nfrms && numel(futs) < nmax
+            futs(end+1,1) = parfeval(pool, @trackFramePair, 1, ...
+                gimgs{nxt}, gimgs{nxt+1}, gmids{nxt}, gmids{nxt+1}, ...
+                ipcts, ppcts, varargin{:}); %#ok<AGROW>
+            frms(end+1,1) = nxt; %#ok<AGROW>
+            nxt           = nxt + 1;
+        end
+
+        % Collect whichever job finishes first, then drop its future
+        [fi , fout] = fetchNext(futs);
+        frm1        = frms(fi);
+        F(frm1,:)   = fout;
+        futs(fi)    = [];
+        frms(fi)    = [];
+        ndone       = ndone + 1;
+
+        fprintf('| Frame %d to %d of %02d | %02d points | [%d of %d done]\n', ...
+            frm1, frm1 + 1, nfrms, npcts, ndone, nfrms);
+    end
+catch err
+    cancel(futs);
+    rethrow(err);
+end
+end
+
+function f = trackFramePair(isrc, itrg, msrc, mtrg, ipcts, ppcts, dsk, dres, dlt, symax, itrs, tolf, tolx)
+%% trackFramePair: track every midline point from one frame to the next
+npcts = numel(ipcts);
+f     = cell(1, npcts);
+for pct = 1 : npcts
+    f{pct} = trackMidline(isrc, itrg, msrc, mtrg, ipcts(pct), ppcts{pct}, ...
+        dsk, dres, dlt, symax, itrs, tolf, tolx);
+end
 end
 
 function args = parseInputs(varargin)
