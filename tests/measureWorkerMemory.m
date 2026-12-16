@@ -28,8 +28,6 @@ function R = measureWorkerMemory(varargin)
 %   hq: path to HQ.mat. Without it only tracking is measured [default '']
 %   npcts: midline points to track. Memory per point does not grow with the
 %          number of points, so a few are enough [default 5]
-%   nfrms: frames in a full run, to estimate the client's memory
-%          [default: number of images in that folder]
 %   margin: safety margin added to the peak [default 0.2, i.e. 20%]
 %   cfrac: largest fraction of CPU cores to use, as in the parameters
 %          script [default 0.75]
@@ -58,17 +56,17 @@ fprintf('\nWorker memory test [%s: %s]\n', os, mthd);
 % Memory does not depend on where the midline lies, so a straight line through
 % the middle of the image stands in for a real one
 [fins , nimgs] = findImages(args.images);
-if isempty(args.nfrms); args.nfrms = nimgs; end
 
+% Tracking gets file paths and the worker reads the frames itself, as in the
+% pipeline. The first frame is read here only for its size and a crop.
 i1    = double(imread(fins{1}));
-i2    = double(imread(fins{2}));
 isz   = size(i1);
 fbyt  = numel(i1) * 8;
-gimgs = {i1 ; i2};
+gimgs = fins(:);
 gmids = repmat({straightMidline(isz, 151)}, 2, 1);
 
 fprintf('Images: %s\n        %d frames | %d x %d px | %.01f MB per frame\n', ...
-    fileparts(fins{1}), args.nfrms, isz(2), isz(1), fbyt / 1024^2);
+    fileparts(fins{1}), nimgs, isz(2), isz(1), fbyt / 1024^2);
 
 %% Segmentation inputs from HQ.mat
 [sargs , simg , smsk , snote] = segmentationInputs(args.hq, i1);
@@ -125,15 +123,12 @@ peak = max([pseg , ptrk , pexact], [], 'omitnan');
 wmem = ceil(gb(peak) * (1 + args.margin) * 10) / 10;
 
 [nwrk , ncores , memfree] = hqWorkerCount(wmem, args.cfrac);
-cmem = args.nfrms * fbyt;
 
 fprintf('Peak overall:        %6.02f GB\n', gb(peak));
 fprintf('\nRecommended wmem:    %6.01f GB [peak + %d%%]\n', ...
     wmem, round(100 * args.margin));
 fprintf(['With this wmem, this machine would start %d workers ' ...
     '[%.01f GB free now, %d cores].\n'], nwrk, memfree, ncores);
-fprintf(['The client also holds all %d frames during tracking: ' ...
-    'about %.01f GB.\n'], args.nfrms, gb(cmem));
 fprintf('\nSet in hypoquantyl_parameters_script.m:\n    wmem = %.01f;\n\n', wmem);
 
 if ~trkok
@@ -146,7 +141,7 @@ R = struct('os', os, 'method', mthd, 'images', {fins}, ...
     'imageSize', isz, 'frameBytes', fbyt, 'workerStart', base, ...
     'peakSegmentation', pseg, 'segmentationCompleted', segok, ...
     'peakTracking', ptrk, 'trackingCompleted', trkok, 'peak', peak, ...
-    'wmem', wmem, 'workers', nwrk, 'clientImageBytes', cmem);
+    'wmem', wmem, 'workers', nwrk);
 end
 
 % ---------------------------------------------------------------------------- %
@@ -326,7 +321,6 @@ p = inputParser;
 p.addParameter('images', pwd);
 p.addParameter('hq', '');
 p.addParameter('npcts', 5);
-p.addParameter('nfrms', []);
 p.addParameter('margin', 0.2);
 p.addParameter('cfrac', 0.75);
 p.addParameter('dt', 0.1);

@@ -6,7 +6,7 @@ function out = trackingFull(gimgs, gmids, npcts, varargin)
 %   out = trackingFull(gimgs, gmids, npcts, varargin)
 %
 % Input:
-%   gimgs: images to track on
+%   gimgs: images to track on, or file paths to them (read when needed)
 %   gmids: midlines of a single seedling to track
 %   npcts: total points to track [default 61]
 %   varargin: various options [see below]

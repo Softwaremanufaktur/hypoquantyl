@@ -7,7 +7,7 @@ function [TRACK , CFLO] = trackingToCondor(GIMGS, GMIDS, ENMS, GNMS, GIDXS, SIDX
 %       ENMS, GNMS, GIDXS, SIDXS, npcts, varargin)
 %
 % Input:
-%   GIMGS: seedling images
+%   GIMGS: seedling images, or file paths to them (read when needed)
 %   GMIDS: seedling midlines remapped to full-resolution image
 %   ENMS: cell array of experiment names
 %   GNMS: cell array of genotype names
@@ -81,6 +81,9 @@ for nidx = 1 : nsdls
             mmkdir(gpath);
             CFLO.addDirectoryMap(map_command);
 
+            % Remote nodes cannot read local file paths: send the images
+            gimgs = cellfun(@loadFrame, gimgs, 'UniformOutput', 0);
+
             TRACK{nidx} = CFLO(gimgs, gmids, npcts, ...
                 'ifrm', ifrm, 'ffrm', ffrm, 'skp', skp, 'dsk', dsk, ...
                 'dres', dres, 'symin', symin, 'symax', symax, 'itrs', itrs, ...
@@ -126,7 +129,7 @@ for nidx = 1 : nsdls
         figclr(fidx);
         gttl = fixtitle(gnm);
         for frm = 1 : round(nfrms / 8) : nfrms
-            myimagesc(gimgs{frm});
+            myimagesc(loadFrame(gimgs{frm}));
             hold on;
             plt(gmids{frm}, 'r-', 2);
             ttl = sprintf('G: %s | S: %02d | F: %02d of %02d', ...

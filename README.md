@@ -244,7 +244,6 @@ read it), and all numbers are left in the variable `R`.
 
    Recommended wmem:      1.9 GB [peak + 20%]
    With this wmem, this machine would start 6 workers [14.2 GB free now, 8 cores].
-   The client also holds all 96 frames during tracking: about 3.7 GB.
 
    Set in hypoquantyl_parameters_script.m:
        wmem = 1.9;
@@ -252,8 +251,6 @@ read it), and all numbers are left in the variable `R`.
 
    - **Recommended wmem** is the worker's peak memory plus a 20% safety
      margin.
-   - The **client** line is the main MATLAB session's own memory for holding
-     all frames during tracking. It comes on top of the workers' memory.
    - On **macOS** there is no exact peak, so memory is checked several times
      a second and very short spikes can be missed. The 20% margin covers
      this. Linux and Windows report the exact peak.
