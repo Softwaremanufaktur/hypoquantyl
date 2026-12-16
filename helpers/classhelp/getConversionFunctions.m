@@ -42,7 +42,7 @@ if nargin > 0
         y.Output.Arclength.src, 'UniformOutput', 0)), [], 'all'), X));
     lens  = [lthr , lmax];
     mms   = pix2mm(lens,3);
-    frm   = [fblu , nfrms , cellfun(@(x) x(round(numel(x) / 2)), pts')];
+    frm   = [fblu , nfrms , cellfun(@midFrame, pts')];
     hrs   = frm2hr(frm,3);
 
     if vrb
@@ -61,6 +61,18 @@ end
 ddat  = {pts ; nfrms ; lens ; mms ; frm ; hrs};
 dlds  = {'pts' ; 'nfrms' ; 'lens' ; 'mms' ; 'frm' ; 'hrs'};
 dats  = cell2struct(ddat, dlds);
+end
+
+function m = midFrame(x)
+%% midFrame: middle frame of a window, or NaN if the window is empty
+% The late window [65 : maxpts] is empty for runs shorter than 75 frames, such
+% as short test runs. Indexing it used to stop the run before results were
+% saved. Non-empty windows give the same value as before.
+if isempty(x)
+    m = NaN;
+else
+    m = x(round(numel(x) / 2));
+end
 end
 
 function args = parseInputs(varargin)
