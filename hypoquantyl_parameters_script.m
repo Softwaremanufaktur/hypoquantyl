@@ -32,6 +32,10 @@ mth       = 'new';        % Image processing method
 vmth      = 'Hypocotyls'; % Pre-Processing method
 hlng      = 250;          % Distance for hypocotyl clipping
 
+% Parallel Processing Parameters [only used when par = 1]
+wmem      = 2;    % Estimated RAM per worker in GB (raise it if workers crash)
+cfrac     = 0.75; % Largest fraction of CPU cores to use
+
 % Segmentation Parameters
 ncores    = feature('numcores'); % Total cores available
 fidx      = 0;        % Figure index to show progress
