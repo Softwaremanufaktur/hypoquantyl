@@ -156,11 +156,14 @@ for gi = 1 : numel(GSEGS)
     gttl = gen.GenotypeName;
     hseg = GSEGS{gi};
 
+    % Frame by frame across seedlings: seedlings share the same image files, so
+    % each frame is read and thresholded once (Genotype caches it)
     [frms , nsdls] = size(hseg);
-    for si = 1 : nsdls
-        s = gen.getSeedling(si);
-        h = s.MyHypocotyl;
-        for frm = 1 : frms
+    sdls = arrayfun(@(si) gen.getSeedling(si), 1 : nsdls, 'UniformOutput', 0);
+    for frm = 1 : frms
+        for si = 1 : nsdls
+            s  = sdls{si};
+            h  = s.MyHypocotyl;
             th = tic;
             fprintf(['| %s | Frame %02d of %02d | ' ...
                 'Seedling %d of %d | Genotype %02d of %02d | '], ...
