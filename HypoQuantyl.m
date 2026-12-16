@@ -229,11 +229,12 @@ sidxs = arrayfun(@(x) x.info.SeedlingIndex, GMAPS{1}(1,:));
 enms  = arrayfun(@(x) ex.ExperimentName, sidxs, 'UniformOutput', 0);
 gnms  = arrayfun(@(x) x.info.GenotypeName, GMAPS{1}(1,:), 'UniformOutput', 0);
 
-% Extract File Paths, Images, and Midlines
+% Extract File Paths and Midlines. Tracking gets the file paths and reads each
+% frame only when it is needed [loadFrame], instead of holding every frame in
+% memory for the whole run.
 GFINS = arrayfun(@(x) x.getProperty('ImageStore').Files, ...
     gens, 'UniformOutput', 0);
-GIMGS = cellfun(@(y) cellfun(@(x) double(imread(x)), y, 'UniformOutput', 0), ...
-    GFINS, 'UniformOutput', 0);
+GIMGS = GFINS;
 GMIDS = cellfun(@(y) arrayfun(@(x) x.m, ...
     y, 'UniformOutput', 0), GMAPS, 'UniformOutput', 0);
 

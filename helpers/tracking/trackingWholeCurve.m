@@ -42,8 +42,9 @@ F  = cell(nfrms, npcts);
 
 if par && eul
     % Eulerian points do not depend on the previous frame, so each frame pair
-    % runs as one job on one worker. Each pair's images are sent once, to one
-    % worker, instead of to every worker, and workers never wait on each other.
+    % runs as one job on one worker. Each pair's images go to one worker only,
+    % and workers never wait on each other. Frames given as file paths are read
+    % by the worker itself, so the client never holds them.
     F = trackPairsParallel(gimgs, gmids, nfrms, ipcts, ppcts, ...
         dsk, dres, dlt, symax, itrs, tolf, tolx);
 
@@ -52,10 +53,14 @@ if par && eul
     return;
 end
 
+itrg = [];
 for frm1 = 1 : nfrms
     frm2 = frm1 + 1;
-    isrc = gimgs{frm1};
-    itrg = gimgs{frm2};
+
+    % Frames may be file paths: read each one once, reusing this pair's target
+    % as the next pair's source
+    if frm1 == 1; isrc = loadFrame(gimgs{frm1}); else; isrc = itrg; end
+    itrg = loadFrame(gimgs{frm2});
     msrc = gmids{frm1};
     mtrg = gmids{frm2};
 
@@ -112,7 +117,7 @@ end
 function F = trackPairsParallel(gimgs, gmids, nfrms, ipcts, ppcts, varargin)
 %% trackPairsParallel: track frame pairs as separate jobs on the parallel pool
 % At most 2 jobs per worker are queued at once. Queued jobs hold a copy of their
-% images, so this keeps client memory bounded however many frames there are.
+% inputs, so this keeps client memory bounded however many frames there are.
 pool  = gcp;
 nmax  = 2 * pool.NumWorkers;
 npcts = numel(ipcts);
@@ -152,6 +157,9 @@ end
 
 function f = trackFramePair(isrc, itrg, msrc, mtrg, ipcts, ppcts, dsk, dres, dlt, symax, itrs, tolf, tolx)
 %% trackFramePair: track every midline point from one frame to the next
+% isrc, itrg: images, or file paths to read them from
+isrc  = loadFrame(isrc);
+itrg  = loadFrame(itrg);
 npcts = numel(ipcts);
 f     = cell(1, npcts);
 ctx   = trackingContext(msrc, mtrg, dsk, dres);
