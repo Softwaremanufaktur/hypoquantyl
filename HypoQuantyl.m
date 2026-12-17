@@ -8,9 +8,9 @@ if ~exist('rust', 'var'); rust = 0; end % older parameter scripts: track in MATL
 if ~exist('rustseg', 'var'); rustseg = 0; end % and segment in MATLAB
 
 % Finish path to images
-cinn = dir2(pprintf(sprintf('%s%s%s', path_to_data, filesep, tset)));
+cinn = firstFolder(pprintf(sprintf('%s%s%s', path_to_data, filesep, tset)));
 cset = cinn.name;
-ginn = dir2(pprintf(sprintf('%s%s%s', cinn.folder, filesep, cset)));
+ginn = firstFolder(pprintf(sprintf('%s%s%s', cinn.folder, filesep, cset)));
 gset = ginn.name;
 
 fprintf('Date of Analysis: %s\n', edate);
