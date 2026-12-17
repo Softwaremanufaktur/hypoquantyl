@@ -16,7 +16,7 @@ use crate::grid::{
 };
 use crate::matlab::linspace;
 use crate::matrix::Mat;
-use crate::optim::{patternsearch, PatternOptions};
+use crate::optim::{patternsearch_par, PatternOptions};
 use crate::tracking::{initial_pcts, Tracked};
 use anyhow::{bail, Result};
 use serde::{Deserialize, Serialize};
@@ -99,14 +99,20 @@ pub fn flf(x: &[f64], p: &[f64; 4]) -> Vec<f64> {
 }
 
 /// Fit error of `fitFLF`: minus the log-likelihood of the residuals under a
-/// standard normal distribution [infinite when a residual is very large].
+/// standard normal distribution, sum(r^2) / 2 + n log(sqrt(2 pi)), and
+/// infinite when a residual is so large that its density is 0 [exp(-r^2/2)
+/// underflows]. Computed without the constant, which only shifts the value:
+/// a third of the cost of the exp and log for each residual.
 fn misfit(x: &[f64], y: &[f64], p: &[f64; 4]) -> f64 {
-    let norm = (2.0 * std::f64::consts::PI).sqrt();
-    -flf(x, p)
-        .iter()
-        .zip(y)
-        .map(|(v, w)| ((-0.5 * (v - w).powi(2)).exp() / norm).ln())
-        .sum::<f64>()
+    let mut s = 0.0;
+    for (a, b) in flf(x, p).iter().zip(y) {
+        let r2 = (a - b) * (a - b);
+        if !(r2 < 1490.0) {
+            return f64::INFINITY;
+        }
+        s += r2;
+    }
+    0.5 * s
 }
 
 /// Fit the growth curve to velocities v at distances x [`fitFLF`].
@@ -144,7 +150,9 @@ pub fn fit_flf(x: &[f64], v: &[f64], p0: &[f64; 4], kp: &KinematicsParams) -> [f
         initial_mesh: 0.25,
         ..Default::default()
     };
-    let r = patternsearch(cost, &z0, &[0.0; 4], &[1.0; 4], &o);
+    // The fits of one seedling follow each other, so grade the poll points
+    // of each step in parallel
+    let r = patternsearch_par(cost, &z0, &[0.0; 4], &[1.0; 4], &o);
     // Start inside the bounds, as patternsearch does
     let start = if r.fval < cost(&z0) {
         to_p(&r.x)

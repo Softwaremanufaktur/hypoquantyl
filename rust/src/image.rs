@@ -136,6 +136,29 @@ impl Image {
     }
 }
 
+impl Image {
+    /// `interp` for points known to be inside: 1 <= x < cols and
+    /// 1 <= y < rows [the caller checks a bounding box], where truncation
+    /// is floor. Same value as `interp`.
+    #[inline(always)]
+    pub fn interp_inside(&self, x: f64, y: f64) -> f64 {
+        debug_assert!(x >= 1.0 && y >= 1.0 && x < self.cols as f64 && y < self.rows as f64);
+        // Signed conversions: one instruction each, unsigned ones are not
+        let (ci, ri) = (x as i64, y as i64);
+        let (dx, dy) = (x - ci as f64, y - ri as f64);
+        // Column ci - 1 and row ri - 1 [0-based] and their right and lower
+        // neighbours are all inside: the direct case of `interp`
+        let i = (ci as usize - 1) * self.rows + ri as usize - 1;
+        let (f00, f10, f01, f11) = (
+            self.data[i],
+            self.data[i + self.rows],
+            self.data[i + 1],
+            self.data[i + self.rows + 1],
+        );
+        (1.0 - dy) * ((1.0 - dx) * f00 + dx * f10) + dy * ((1.0 - dx) * f01 + dx * f11)
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -152,6 +175,16 @@ mod tests {
         assert_eq!(m.interp(2.0, 1.0), 1.0); // x is the column
         assert_eq!(m.interp(1.0, 3.0), 4.0);
         assert_eq!(m.interp(3.0, 3.0), 2.0);
+    }
+
+    #[test]
+    fn inside_matches_interp() {
+        let m = Image::from_fn(7, 5, |r, c| (r * 13 + c * 7) as f64 % 11.0);
+        for k in 0..200 {
+            let x = 1.0 + (k as f64 * 0.37) % 3.999;
+            let y = 1.0 + (k as f64 * 0.53) % 5.999;
+            assert_eq!(m.interp_inside(x, y), m.interp(x, y));
+        }
     }
 
     #[test]
