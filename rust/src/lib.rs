@@ -24,6 +24,7 @@ pub mod models;
 pub mod morph;
 pub mod nets;
 pub mod optim;
+pub mod segment;
 pub mod tiff;
 pub mod tracking;
 pub mod upper;
