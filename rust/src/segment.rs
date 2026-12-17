@@ -17,9 +17,12 @@ use std::path::{Path, PathBuf};
 /// Where one image sits in the data file.
 #[derive(Clone, Debug, Deserialize)]
 pub struct Slot {
+    #[serde(deserialize_with = "crate::matlab::de_count")]
     pub rows: usize,
+    #[serde(deserialize_with = "crate::matlab::de_count")]
     pub cols: usize,
     /// Position of the first value, counted in float64 values.
+    #[serde(deserialize_with = "crate::matlab::de_count")]
     pub offset: usize,
 }
 
@@ -33,12 +36,16 @@ pub struct SegmentParams {
     pub flp: Option<bool>,
     /// Optimizer iterations: only 0 is ported.
     #[serde(default)]
+    #[serde(deserialize_with = "crate::matlab::de_count")]
     pub nopts: usize,
     #[serde(default = "d5")]
+    #[serde(deserialize_with = "crate::matlab::de_count")]
     pub dsz: usize,
     #[serde(default = "d5")]
+    #[serde(deserialize_with = "crate::matlab::de_count")]
     pub smth: usize,
     #[serde(default = "d151")]
+    #[serde(deserialize_with = "crate::matlab::de_count")]
     pub npts: usize,
 }
 

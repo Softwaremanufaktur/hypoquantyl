@@ -28,12 +28,15 @@ pub struct KinematicsParams {
     /// Disk radius for smoothing arc length and REGR maps [`tsmth`]
     pub smth: f64,
     /// Points along the midline in the velocity and REGR maps
+    #[serde(deserialize_with = "crate::matlab::de_count")]
     pub ltrp: usize,
     /// Outlier threshold [standard deviations] for tracked displacements
     pub othr: f64,
     /// Frames per fitting window
+    #[serde(deserialize_with = "crate::matlab::de_count")]
     pub vrng: usize,
     /// Points used for the starting maximum velocity
+    #[serde(deserialize_with = "crate::matlab::de_count")]
     pub fmax: usize,
     /// Starting k and n of the growth curve
     pub ki: f64,

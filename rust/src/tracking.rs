@@ -23,15 +23,18 @@ use serde::{Deserialize, Serialize};
 #[serde(default)]
 pub struct TrackParams {
     /// Number of points tracked along each midline
+    #[serde(deserialize_with = "crate::matlab::de_count")]
     pub npcts: usize,
     /// Patch disk radius [pixels]
     pub dsk: f64,
     /// Patch disk resolution [points per radius and per angle]
+    #[serde(deserialize_with = "crate::matlab::de_count")]
     pub dres: usize,
     /// Smallest and largest stretch along the midline
     pub symin: f64,
     pub symax: f64,
     /// Pattern search: iterations, function and step tolerance
+    #[serde(deserialize_with = "crate::matlab::de_count")]
     pub itrs: usize,
     pub tolf: f64,
     pub tolx: f64,
