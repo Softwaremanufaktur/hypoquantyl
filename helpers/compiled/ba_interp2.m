@@ -67,7 +67,19 @@ if hasMex
     try
         % Try compiled version
         Z = ba_interp2_c(F, X, Y, method);
-    catch
+    catch err
+        if contains(lower(err.identifier), 'mex')
+            % The file exists but cannot be loaded [on macOS often because
+            % it was copied from another Mac and is quarantined]: stop
+            % trying, and say so once
+            hasMex = false;
+            warning('ba_interp2:mexFailed', ['Compiled ba_interp2_c could ' ...
+                'not be loaded, using the slower interp2 instead:\n%s\n' ...
+                'On macOS, if the file was copied from another computer, ' ...
+                'run in Terminal:\n  xattr -d com.apple.quarantine "%s"\n' ...
+                'then restart MATLAB. Or build your own with compile_mex.m.'], ...
+                err.message, which('ba_interp2_c'));
+        end
         % Default to matlab's interp2
         Z = interp2(F, X, Y, method);
     end

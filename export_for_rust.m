@@ -111,6 +111,17 @@ try
     sa   = segArgs(H, Pv);
     R    = struct('version', 1, 'genotype', gen.GenotypeName, ...
         'seedlings', numel(gen.getSeedling));
+    % The Rust tool samples images as the compiled ba_interp2_c does; MATLAB's
+    % interp2 fallback treats image borders differently
+    R.mex = false;
+    try
+        ba_interp2_c(magic(4), 2.5, 2.5, 'linear');
+        R.mex = true;
+    catch err
+        fprintf(2, ['\nba_interp2_c cannot be used [%s].\nThe reference ' ...
+            'frames use interp2 instead, so they will differ a little from ' ...
+            'Rust at image borders.\n\n'], err.message);
+    end
     frms = cell(nfrms, 1);
     for frm = 1 : nfrms
         fprintf('Reference frame %d of %d\n', frm, nfrms);
