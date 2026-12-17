@@ -7,3 +7,10 @@ profiling/
 # Rust build output
 rust/private/
 rust/target/
+
+# macOS Finder files
+.DS_Store
+
+# hq run: your own settings [hq.example.toml is the template] and its output
+hq.toml
+hq_output/
