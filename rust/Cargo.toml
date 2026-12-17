@@ -15,6 +15,7 @@ name = "hq"
 path = "src/bin/hq.rs"
 
 [dependencies]
+ab_glyph = "0.2"
 anyhow = "1"
 flate2 = "1"
 image = { version = "0.25", default-features = false, features = ["png", "tiff", "jpeg", "bmp"] }
@@ -22,6 +23,7 @@ matrixmultiply = "0.3"
 rayon = "1"
 serde = { version = "1", features = ["derive"] }
 serde_json = { version = "1", features = ["preserve_order"] }
+toml = "0.8"
 weezl = "0.1"
 
 [profile.release]

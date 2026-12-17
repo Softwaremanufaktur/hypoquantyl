@@ -69,7 +69,7 @@ fn main() -> anyhow::Result<()> {
             pts(rf.mat(&seg["lower"]["m"])?),
         );
         let r = hypoquantyl::remap::remap(
-            &simg,
+            (simg.rows, simg.cols),
             (201, 201),
             (201, 201),
             bx(&gb),

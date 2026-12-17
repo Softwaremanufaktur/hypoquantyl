@@ -93,14 +93,9 @@ pub fn bwareaopen(bw: &Mat, p: usize) -> Mat {
 /// `imcrop(m, rect)`: rows round(y) to round(y + h) and columns round(x) to
 /// round(x + w), within the image. Empty when the rectangle misses it.
 pub fn imcrop(m: &Mat, rect: [f64; 4]) -> Mat {
-    let (r1, r2) = (rect[1].round(), (rect[1] + rect[3]).round());
-    let (c1, c2) = (rect[0].round(), (rect[0] + rect[2]).round());
-    let (rows, cols) = (m.rows as f64, m.cols as f64);
-    if r1 > rows || r2 < 1.0 || c1 > cols || c2 < 1.0 || r2 < r1 || c2 < c1 {
+    let Some((r1, r2, c1, c2)) = crop_range(m.rows, m.cols, rect) else {
         return Mat::zeros(0, 0);
-    }
-    let (r1, r2) = (r1.max(1.0) as usize, r2.min(rows) as usize);
-    let (c1, c2) = (c1.max(1.0) as usize, c2.min(cols) as usize);
+    };
     let mut out = Mat::zeros(r2 - r1 + 1, c2 - c1 + 1);
     for c in c1..=c2 {
         let src = (c - 1) * m.rows + r1 - 1;
@@ -108,6 +103,25 @@ pub fn imcrop(m: &Mat, rect: [f64; 4]) -> Mat {
         out.data[dst..dst + out.rows].copy_from_slice(&m.data[src..src + out.rows]);
     }
     out
+}
+
+/// Rows r1..=r2 and columns c1..=c2 [from 1] that `imcrop` keeps of a
+/// rows x cols image, or None if the crop is empty.
+fn crop_range(rows: usize, cols: usize, rect: [f64; 4]) -> Option<(usize, usize, usize, usize)> {
+    let (r1, r2) = (rect[1].round(), (rect[1] + rect[3]).round());
+    let (c1, c2) = (rect[0].round(), (rect[0] + rect[2]).round());
+    let (rows, cols) = (rows as f64, cols as f64);
+    if r1 > rows || r2 < 1.0 || c1 > cols || c2 < 1.0 || r2 < r1 || c2 < c1 {
+        return None;
+    }
+    let (r1, r2) = (r1.max(1.0) as usize, r2.min(rows) as usize);
+    let (c1, c2) = (c1.max(1.0) as usize, c2.min(cols) as usize);
+    Some((r1, r2, c1, c2))
+}
+
+/// Size [rows , cols] of `imcrop` of a rows x cols image.
+pub fn imcrop_size(size: (usize, usize), rect: [f64; 4]) -> (usize, usize) {
+    crop_range(size.0, size.1, rect).map_or((0, 0), |(r1, r2, c1, c2)| (r2 - r1 + 1, c2 - c1 + 1))
 }
 
 fn cubic(x: f64) -> f64 {
