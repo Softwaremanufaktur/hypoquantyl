@@ -41,7 +41,11 @@ impl Default for MidlineParams {
 /// `nateMidline(trc, seg_lengths, rho, edg, res, mpts)`: midline of a closed
 /// contour whose corners sit at 1 + cumsum(seg_lengths) [left side, top,
 /// right side, bottom].
-pub fn nate_midline(trc: &[[f64; 2]], seg_lengths: &[usize], mp: &MidlineParams) -> Result<Vec<[f64; 2]>> {
+pub fn nate_midline(
+    trc: &[[f64; 2]],
+    seg_lengths: &[usize],
+    mp: &MidlineParams,
+) -> Result<Vec<[f64; 2]>> {
     if seg_lengths.len() != 4 {
         bail!("seg_lengths must have 4 entries");
     }

@@ -143,7 +143,11 @@ pub fn fit_flf(x: &[f64], v: &[f64], p0: &[f64; 4], kp: &KinematicsParams) -> [f
     };
     let r = patternsearch(cost, &z0, &[0.0; 4], &[1.0; 4], &o);
     // Start inside the bounds, as patternsearch does
-    let start = if r.fval < cost(&z0) { to_p(&r.x) } else { to_p(&z0) };
+    let start = if r.fval < cost(&z0) {
+        to_p(&r.x)
+    } else {
+        to_p(&z0)
+    };
 
     // 2) Levenberg-Marquardt on the residuals, inside the bounds and the
     //    apex constraint
