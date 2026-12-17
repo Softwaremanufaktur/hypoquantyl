@@ -34,10 +34,11 @@ try
 
     %% Crops of the first frames
     fprintf('Finding seedlings in the sample images...\n');
-    cinn = firstFolder(pprintf(sprintf('%s%s%s', path_to_data, filesep, tset)));
-    ginn = firstFolder(pprintf(sprintf('%s%s%s', cinn.folder, filesep, cinn.name)));
-    ex   = imagePreprocessor(ginn.folder, ginn.name, mth, 0, toExclude, ...
-        0, 0, vmth, {'HYPOCOTYLLENGTH' , hlng}, 0);
+    [epth , gnms0 , gexts] = findImageFolder( ...
+        pprintf(sprintf('%s%s%s', path_to_data, filesep, tset)));
+    [edir , eset] = fileparts(epth);
+    ex   = imagePreprocessor(edir, eset, mth, 0, toExclude, ...
+        0, 0, vmth, {'HYPOCOTYLLENGTH' , hlng}, 0, gnms0, gexts);
     gens  = ex.combineGenotypes;
     gen   = gens(1);
     hyp   = gen.getSeedling(1).MyHypocotyl;

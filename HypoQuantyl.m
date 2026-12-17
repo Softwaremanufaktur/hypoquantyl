@@ -10,17 +10,18 @@ run('hypoquantyl_parameters_script.m');
 if ~exist('rust', 'var'); rust = 0; end % older parameter scripts: track in MATLAB
 if ~exist('rustseg', 'var'); rustseg = 0; end % and segment in MATLAB
 
-% Finish path to images
-cinn = firstFolder(pprintf(sprintf('%s%s%s', path_to_data, filesep, tset)));
-cset = cinn.name;
-ginn = firstFolder(pprintf(sprintf('%s%s%s', cinn.folder, filesep, cset)));
-gset = ginn.name;
+% Find the frames under path_to_data/tset: directly in it, or in folders any
+% number of levels below [first folder at each level], as .tif, .jpg or .png
+iroot = pprintf(sprintf('%s%s%s', path_to_data, filesep, tset));
+[epth , gnms0 , gexts] = findImageFolder(iroot);
+[path_to_genotypes , gset] = fileparts(epth);
 
 fprintf('Date of Analysis: %s\n', edate);
 fprintf('Input Path: %s\n', path_to_data);
 fprintf('Output Path: %s\n', odir);
-fprintf('Selection: type (%s) | condition (%s) | genotype (%s)\n', ...
-    tset, cset, gset);
+fprintf('Images: %s\n', epth);
+fprintf('Genotypes: %s\n', strjoin(cellfun(@(g,e) sprintf('%s [%s]', g, ...
+    strjoin(e, ' ')), gnms0, gexts, 'UniformOutput', 0), ' | '));
 fprintf(['Misc: verbosity (%d) | save (%d) | ' ...
     'parallel (%d) [%02d cores]\n'], vrb, sav, par, ncores);
 
@@ -59,12 +60,9 @@ end
 %%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
 %% Detect seedlings and prepare hypocotyl images
 steps = markStep(steps, 'Preprocessing', tall);
-path_to_conditions = cinn.folder;
-path_to_genotypes  = ginn.folder;
-
 opts = {'HYPOCOTYLLENGTH' , hlng};
 ex   = imagePreprocessor(path_to_genotypes, gset, mth, 0, toExclude, ...
-    vrb, fidxs, vmth, opts, 0);
+    vrb, fidxs, vmth, opts, 0, gnms0, gexts);
 
 gens  = ex.combineGenotypes;
 ngens = numel(gens);

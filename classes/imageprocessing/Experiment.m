@@ -62,28 +62,37 @@ classdef Experiment < handle
             obj.ExperimentName = obj.makeName;
         end
 
-        function AddGenotypes(obj, ext)
+        function AddGenotypes(obj, ext, gnms)
             %% Add Genotype to Experiment
-            if nargin < 2; ext = '.TIF'; end
+            % ext: extension of the frames, or one cell of extensions per
+            % genotype [findImageFolder]. gnms: genotype folders to use
+            % [default: every visible folder of the experiment]
+            if nargin < 2 || isempty(ext);  ext  = '.TIF'; end
+            if nargin < 3; gnms = []; end
 
-            % Get all directories (exclude . and ..)
-            fld   = dir(obj.ExperimentPath);
-            fld   = fld(3:end);
-            fldrs = fld(cat(1, fld.isdir));
+            if isempty(gnms)
+                % Visible directories [skip ., .. and hidden ones]
+                fld  = dir(obj.ExperimentPath);
+                fld  = fld([fld.isdir] & ~startsWith({fld.name}, '.'));
+                gnms = sort({fld.name});
+            end
+            if ~iscell(ext) || ~all(cellfun(@iscell, ext))
+                ext = repmat({ext}, size(gnms));
+            end
 
             %% Create Genotype child objects
             if isempty(obj.Genotypes); obj.Genotypes = Genotype; end
 
             try
-                G = arrayfun(@(f) initializeGenotype(f.name, 'Parent', obj, ...
-                    'image_extension', ext), fldrs, 'UniformOutput', 0);
+                G = cellfun(@(g,e) initializeGenotype(g, 'Parent', obj, ...
+                    'image_extension', e), gnms(:), ext(:), 'UniformOutput', 0);
                 G = cat(1, G{:});
 
                 obj.Genotypes         = G;
                 obj.NumberOfGenotypes = numel(G);
-            catch
-                fprintf(2, '\nError adding Genotype %d\n', ...
-                    obj.NumberOfGenotypes);
+            catch err
+                fprintf(2, '\nError adding Genotype %d: %s\n', ...
+                    obj.NumberOfGenotypes + 1, err.message);
             end
         end
 

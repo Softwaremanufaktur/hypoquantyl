@@ -11,10 +11,11 @@ function img = loadFrame(frm)
 %   frm: file path to an image, or the image itself
 %
 % Output:
-%   img: image as double [same values as double(imread(frm))]
+%   img: image as double [same values as double(imread(frm)); colour
+%        frames are turned gray as hqReadFrame does]
 
 if ischar(frm) || isstring(frm)
-    img = double(imread(frm));
+    img = double(hqReadFrame(frm));
 else
     img = frm;
 end
