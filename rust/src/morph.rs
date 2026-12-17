@@ -338,6 +338,14 @@ mod tests {
     }
 
     #[test]
+    fn disk3_is_5x5_square() {
+        // MATLAB's decomposition gives no diagonal lines for r = 3
+        let se = strel_disk(3);
+        assert_eq!(se.len(), 25);
+        assert!(se.iter().all(|o| o.0.abs() <= 2 && o.1.abs() <= 2));
+    }
+
+    #[test]
     fn small_disk_is_euclidean() {
         assert_eq!(strel_disk(1).len(), 5);
         assert_eq!(strel_disk(2).len(), 13);
