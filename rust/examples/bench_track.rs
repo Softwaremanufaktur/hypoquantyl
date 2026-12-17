@@ -53,8 +53,11 @@ fn main() {
 
     // All threads
     let t = Instant::now();
-    track_pair(&src, &trg, &cs, &ct, &pcts, &dk, &p).unwrap();
+    let r = track_pair(&src, &trg, &cs, &ct, &pcts, &dk, &p).unwrap();
     let all = t.elapsed().as_secs_f64();
+    // To check that a change leaves the results alone
+    let sum: f64 = r.iter().map(|t| t.pct + t.stretch + t.x + t.y).sum();
+    println!("checksum {sum:.15e}");
     println!(
         "{} threads: {} points in {:.3} s  ->  one frame pair",
         rayon::current_num_threads(),

@@ -4,4 +4,4 @@ mod fminbnd;
 mod patternsearch;
 
 pub use fminbnd::{fminbnd, FminbndOptions, FminbndResult};
-pub use patternsearch::{patternsearch, PatternOptions, PatternResult};
+pub use patternsearch::{patternsearch, patternsearch_par, PatternOptions, PatternResult};

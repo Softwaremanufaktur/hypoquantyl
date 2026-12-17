@@ -134,17 +134,48 @@ pub fn track_point(ctx: &PairContext, psrc: f64) -> Result<Tracked> {
         })
         .collect();
 
-    let grade = |v: &[f64]| -> f64 {
+    // Largest offsets along and across the midline, to tell when a whole
+    // target patch is inside the image
+    let r0 = offs.iter().fold(0f64, |m, o| m.max(o[0].abs()));
+    let r1 = offs.iter().fold(0f64, |m, o| m.max(o[1].abs()));
+    let (cols, rows) = (ctx.itrg.cols as f64, ctx.itrg.rows as f64);
+
+    let grade_at = |v: &[f64]| -> f64 {
         let Some(f) = ctx.trg.frame(v[0]) else {
             return f64::INFINITY;
         };
+        let s = v[1];
+        // Distance of any patch point from f.p, with a pixel to spare
+        let reach = |i: usize| r0 * (s * f.t[i]).abs() + r1 * f.n[i].abs() + 1.0;
+        let (rx, ry) = (reach(0), reach(1));
+        let inside =
+            f.p[0] - rx >= 1.0 && f.p[0] + rx < cols && f.p[1] - ry >= 1.0 && f.p[1] + ry < rows;
         let mut ss = 0.0;
-        for (o, &s) in offs.iter().zip(&psmpl) {
-            let q = place(&f, v[1], o);
-            let d = s - ctx.itrg.interp(q[0], q[1]);
-            ss += d * d;
+        if inside {
+            for (o, &s0) in offs.iter().zip(&psmpl) {
+                let q = place(&f, s, o);
+                let d = s0 - ctx.itrg.interp_inside(q[0], q[1]);
+                ss += d * d;
+            }
+        } else {
+            for (o, &s0) in offs.iter().zip(&psmpl) {
+                let q = place(&f, s, o);
+                let d = s0 - ctx.itrg.interp(q[0], q[1]);
+                ss += d * d;
+            }
         }
         ss.sqrt()
+    };
+    // The search polls some points more than once: grade each only once
+    let mut seen: Vec<([u64; 2], f64)> = Vec::new();
+    let grade = |v: &[f64]| -> f64 {
+        let key = [v[0].to_bits(), v[1].to_bits()];
+        if let Some(&(_, g)) = seen.iter().rev().find(|(k, _)| *k == key) {
+            return g;
+        }
+        let g = grade_at(v);
+        seen.push((key, g));
+        g
     };
 
     // Search at most dlt pixels up or down the midline from the source point
