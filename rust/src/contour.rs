@@ -158,48 +158,46 @@ impl PaddedImage {
 /// `sampleCorePatches(img, zvec, scls, doms, dszs)`: for each Z-vector row,
 /// the image sampled on every shape at every scale, as one row.
 pub fn sample_core_patches(pimg: &PaddedImage, z: &[ZRow], shapes: &[Shape]) -> Mat {
-    let width: usize = shapes
-        .iter()
-        .map(|s| s.size[0] * s.size[1] * s.scales.len())
-        .sum();
-    let mut out = Mat::zeros(z.len(), width);
-    for (e, zr) in z.iter().enumerate() {
-        let (mid, tng, nrm) = unit_frame(zr);
-        let mut off = 0;
-        for s in shapes {
-            let (d1, d2) = (s.size[0], s.size[1]);
-            let rots = if d1 == d2 {
-                1
-            } else if d1 > d2 {
-                2
-            } else {
-                0
-            };
-            for sc in &s.scales {
-                let vals: Vec<f64> = s
-                    .dom
-                    .iter()
-                    .map(|d| {
-                        let x = mid[0] + sc[0] * d[0] * tng[0] + sc[1] * d[1] * nrm[0] + pimg.pad;
-                        let y = mid[1] + sc[0] * d[0] * tng[1] + sc[1] * d[1] * nrm[1] + pimg.pad;
-                        pimg.img.interp(x, y)
-                    })
-                    .collect();
-                // reshape to [d1 , d2], rot90 by rots, then flatten
-                let at = |i: usize, j: usize| vals[j * d1 + i];
-                let (o1, o2) = if rots == 1 { (d2, d1) } else { (d1, d2) };
-                for j in 0..o2 {
-                    for i in 0..o1 {
-                        let v = match rots {
-                            1 => at(j, d2 - 1 - i),
-                            2 => at(d1 - 1 - i, d2 - 1 - j),
-                            _ => at(i, j),
-                        };
-                        out.set(e, off + j * o1 + i, v);
-                    }
+    // For every value of a row: its shape, scale and domain point, after the
+    // reshape to [d1 , d2], rot90 and flatten of each sampled patch
+    let mut plan: Vec<([f64; 2], [f64; 2])> = Vec::new();
+    for s in shapes {
+        let (d1, d2) = (s.size[0], s.size[1]);
+        let rots = if d1 == d2 {
+            1
+        } else if d1 > d2 {
+            2
+        } else {
+            0
+        };
+        let (o1, o2) = if rots == 1 { (d2, d1) } else { (d1, d2) };
+        for sc in &s.scales {
+            for j in 0..o2 {
+                for i in 0..o1 {
+                    let (r, c) = match rots {
+                        1 => (j, d2 - 1 - i),
+                        2 => (d1 - 1 - i, d2 - 1 - j),
+                        _ => (i, j),
+                    };
+                    plan.push((*sc, s.dom[c * d1 + r]));
                 }
-                off += d1 * d2;
             }
+        }
+    }
+    let (n, width) = (z.len(), plan.len());
+    let mut rows = vec![0.0; n * width];
+    for (zr, row) in z.iter().zip(rows.chunks_mut(width.max(1))) {
+        let (mid, tng, nrm) = unit_frame(zr);
+        for (v, (sc, d)) in row.iter_mut().zip(&plan) {
+            let x = mid[0] + sc[0] * d[0] * tng[0] + sc[1] * d[1] * nrm[0] + pimg.pad;
+            let y = mid[1] + sc[0] * d[0] * tng[1] + sc[1] * d[1] * nrm[1] + pimg.pad;
+            *v = pimg.img.interp(x, y);
+        }
+    }
+    let mut out = Mat::zeros(n, width);
+    for j in 0..width {
+        for (e, o) in out.data[j * n..(j + 1) * n].iter_mut().enumerate() {
+            *o = rows[e * width + j];
         }
     }
     out
@@ -226,6 +224,41 @@ impl Pca {
                     .sum()
             })
             .collect()
+    }
+
+    /// `scores` of every row of `x` at once: row e of the result holds the
+    /// k scores of row e.
+    pub fn scores_rows(&self, x: &Mat, k: usize) -> Mat {
+        let k = k.min(self.eig.cols);
+        let (n, d) = (x.rows, x.cols);
+        assert!(d == self.mean.len() && self.eig.rows == d, "PCA input size");
+        let mut c = x.clone();
+        for (j, m) in self.mean.iter().enumerate() {
+            for v in &mut c.data[j * n..(j + 1) * n] {
+                *v -= m;
+            }
+        }
+        let mut out = Mat::zeros(n, k);
+        // out [n x k] = c [n x d] * eig(:, 1:k) [d x k], column-major
+        unsafe {
+            matrixmultiply::dgemm(
+                n,
+                d,
+                k,
+                1.0,
+                c.data.as_ptr(),
+                1,
+                n as isize,
+                self.eig.data.as_ptr(),
+                1,
+                d as isize,
+                0.0,
+                out.data.as_mut_ptr(),
+                1,
+                n as isize,
+            );
+        }
+        out
     }
 
     /// `pcaProject(s, E(:, 1:k), m, 'scr2sim')`
