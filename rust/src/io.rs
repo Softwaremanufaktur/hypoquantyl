@@ -5,7 +5,9 @@
 //! Tracking output [`TrackOutput`] gives, for each seedling, the tracked
 //! points of every frame pair as a flat list, which MATLAB reshapes.
 
+use crate::curve::Curve;
 use crate::image::Image;
+use crate::kinematics::{process_seedling, KinematicsParams, SeedlingKinematics};
 use crate::tracking::{track_seedling, TrackParams, Tracked};
 use anyhow::{bail, Context, Result};
 use serde::{Deserialize, Serialize};
@@ -16,6 +18,9 @@ use std::time::Instant;
 pub struct TrackJob {
     #[serde(default)]
     pub params: TrackParams,
+    /// Also compute velocity and REGR [`trackingProcessor`] with these settings
+    #[serde(default)]
+    pub kinematics: Option<KinematicsParams>,
     pub seedlings: Vec<SeedlingInput>,
 }
 
@@ -45,6 +50,8 @@ pub struct SeedlingOutput {
     /// [pct , stretch , x , y] of each point, point by point, pair by pair
     pub data: Vec<f64>,
     pub seconds: f64,
+    /// Velocity and REGR, when the job asked for them
+    pub kinematics: Option<SeedlingKinematics>,
     /// Set when this seedling failed; the others still run
     pub error: Option<String>,
 }
@@ -87,6 +94,7 @@ pub fn read_job(path: &Path) -> Result<TrackJob> {
 pub fn run_seedling(
     s: &SeedlingInput,
     params: &TrackParams,
+    kin: Option<&KinematicsParams>,
     log: &(dyn Fn(String) + Sync),
 ) -> SeedlingOutput {
     let t0 = Instant::now();
@@ -120,9 +128,30 @@ pub fn run_seedling(
             },
         )
     })();
+    // Velocity and REGR from the tracked points
+    let res = res.and_then(|f| {
+        let k = match kin {
+            Some(kp) => {
+                let curves: Vec<Curve> = s.midlines[..f.len() + 1]
+                    .iter()
+                    .map(|m| Curve::new(m))
+                    .collect::<Result<_>>()?;
+                let k = process_seedling(&f, &curves, kp).context("velocity and REGR")?;
+                log(format!(
+                    "| {} | velocity and REGR: {} windows [{:.1} s]",
+                    s.name,
+                    k.fits.len(),
+                    t0.elapsed().as_secs_f64()
+                ));
+                Some(k)
+            }
+            None => None,
+        };
+        Ok((f, k))
+    });
     let seconds = t0.elapsed().as_secs_f64();
     match res {
-        Ok(f) => SeedlingOutput {
+        Ok((f, kinematics)) => SeedlingOutput {
             name: s.name.clone(),
             pairs: f.len(),
             points: params.npcts,
@@ -132,6 +161,7 @@ pub fn run_seedling(
                 .flat_map(|t| [t.pct, t.stretch, t.x, t.y])
                 .collect(),
             seconds,
+            kinematics,
             error: None,
         },
         Err(e) => SeedlingOutput {
@@ -140,6 +170,7 @@ pub fn run_seedling(
             points: params.npcts,
             data: Vec::new(),
             seconds,
+            kinematics: None,
             error: Some(format!("{e:#}")),
         },
     }
@@ -150,7 +181,7 @@ pub fn run_job(job: &TrackJob, log: &(dyn Fn(String) + Sync)) -> TrackOutput {
     let seedlings = job
         .seedlings
         .iter()
-        .map(|s| run_seedling(s, &job.params, log))
+        .map(|s| run_seedling(s, &job.params, job.kinematics.as_ref(), log))
         .collect();
     TrackOutput {
         version: 1,

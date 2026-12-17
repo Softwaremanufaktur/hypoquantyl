@@ -11,9 +11,12 @@
 
 pub mod curve;
 pub mod domain;
+pub mod grid;
 pub mod image;
 pub mod io;
+pub mod kinematics;
 pub mod matlab;
+pub mod matrix;
 pub mod optim;
 pub mod tiff;
 pub mod tracking;

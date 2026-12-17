@@ -1,4 +1,4 @@
-function F = hqTrackRust(gimgs, gmids, npcts, varargin)
+function [F , T] = hqTrackRust(gimgs, gmids, npcts, varargin)
 %% hqTrackRust: track midline points with the Rust tool instead of MATLAB
 % Drop-in replacement for trackingWholeCurve: same inputs, same output. The
 % tracking runs in the compiled program rust/private/target/release/hq, which
@@ -20,9 +20,15 @@ function F = hqTrackRust(gimgs, gmids, npcts, varargin)
 %             itrs, tolf, tolx, dlt, eul, par], and:
 %       threads: CPU threads to use [default 0 = all]
 %       name: seedling name for progress messages [default 'seedling']
+%       process: also compute velocity and REGR [trackingProcessor] with
+%                these settings: struct with smth, ltrp, othr, vrng, fmax,
+%                ki, ni, nlc, lb, ub [default [] = no]
+%       info: struct with ExperimentName, GenotypeName, GenotypeIndex and
+%             SeedlingIndex, stored in T.Data
 %
 % Output:
 %   F: [nfrms x npcts] cell; each [tracked fraction , stretch , x , y]
+%   T: as trackingProcessor returns it [only with 'process']
 
 if nargin < 3 || isempty(npcts); npcts = 61; end
 args = parseInputs(varargin);
@@ -63,6 +69,11 @@ params = struct('npcts', npcts, 'dsk', args.dsk, 'dres', args.dres, ...
     'eul', logical(args.eul));
 sdl    = struct('name', args.name, 'images', {fins}, 'midlines', {mids});
 job    = struct('params', params, 'seedlings', {{sdl}});
+if ~isempty(args.process)
+    kp     = args.process;
+    kp.nlc = logical(kp.nlc);
+    job.kinematics = kp;
+end
 
 jfin = fullfile(tdir, 'job.json');
 rfin = fullfile(tdir, 'result.json');
@@ -93,6 +104,42 @@ for frm = 1 : s.pairs
         F{frm,pct} = A(:,pct,frm)';
     end
 end
+
+T = [];
+if ~isempty(args.process)
+    T = buildT(F, s.kinematics, npcts, args.process, args.info);
+end
+end
+
+function T = buildT(F, K, npcts, kp, info)
+%% buildT: the structure trackingProcessor returns, from the Rust results
+mat   = @(m) reshape(m.data, m.rows, m.cols);
+nfrms = size(F, 1);
+lsrc  = mat(K.lsrc);
+ltrg  = mat(K.ltrg);
+ldif  = ltrg - lsrc;
+fits  = reshape(K.fits, [], 4); % jsondecode gives [nfits x 4]
+
+pstat = struct('Experiment', info.ExperimentName, 'Genotype', info.GenotypeName, ...
+    'GenoIndex', info.GenotypeIndex, 'SeedIndex', info.SeedlingIndex, ...
+    'Frames', nfrms, 'Tracks', npcts);
+pinn  = struct('Percentages', 0 : 1 / (npcts - 1) : 1, 'Window', kp.vrng, ...
+    'Fmax', kp.fmax, 'K', kp.ki, 'N', kp.ni, 'Pthresh', kp.othr);
+
+pout.Misc.stretch  = cellfun(@(x) x(2), F)';
+pout.Misc.coords   = cellfun(@(x) x(3:4), F, 'UniformOutput', false)';
+pout.Percent.src   = mat(K.psrc);
+pout.Percent.trg   = mat(K.ptrg);
+pout.Arclength.src = lsrc;
+pout.Arclength.trg = ltrg;
+pout.Params        = arrayfun(@(i) fits(i,:), (1 : size(fits,1))', ...
+    'UniformOutput', 0);
+pout.Profile       = arrayfun(@(t) [ltrg(:,t) , ldif(:,t)], 1 : nfrms, ...
+    'UniformOutput', 0);
+pout.Velocity      = mat(K.velocity);
+pout.REGR          = mat(K.regr);
+
+T = struct('Data', pstat, 'Input', pinn, 'Output', pout);
 end
 
 function writeFrame(img, fout)
@@ -128,6 +175,9 @@ p.addOptional('eul', 1);
 p.addOptional('par', 0);
 p.addOptional('threads', 0);
 p.addOptional('name', 'seedling');
+p.addOptional('process', []);
+p.addOptional('info', struct('ExperimentName', 'experiment', ...
+    'GenotypeName', 'genotype', 'GenotypeIndex', 0, 'SeedlingIndex', 0));
 p.parse(varargin{1}{:});
 args = p.Results;
 end
