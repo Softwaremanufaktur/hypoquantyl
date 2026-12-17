@@ -95,8 +95,8 @@ try
 
     %% 3) Reference results for the first frames
     fprintf('Finding seedlings in the sample images...\n');
-    cinn = dir2(pprintf(sprintf('%s%s%s', path_to_data, filesep, tset)));
-    ginn = dir2(pprintf(sprintf('%s%s%s', cinn.folder, filesep, cinn.name)));
+    cinn = firstFolder(pprintf(sprintf('%s%s%s', path_to_data, filesep, tset)));
+    ginn = firstFolder(pprintf(sprintf('%s%s%s', cinn.folder, filesep, cinn.name)));
     ex   = imagePreprocessor(ginn.folder, ginn.name, mth, 0, toExclude, ...
         0, 0, vmth, {'HYPOCOTYLLENGTH' , hlng}, 0);
     gens = ex.combineGenotypes;
