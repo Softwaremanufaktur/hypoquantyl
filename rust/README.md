@@ -12,7 +12,7 @@ parts plug into the MATLAB pipeline.
 | Velocity and REGR from tracked points | `trackingProcessor.m` [with `fitFLF.m`, `flf.m`] | **done** (`src/kinematics.rs`) |
 | Averaging over seedlings, units | `averageTracking.m`, `getConversionFunctions.m` | done in Rust (`average`, `Units`); MATLAB still uses its own until the whole pipeline runs in Rust |
 | Segmentation, lower hypocotyl | `segmentLowerHypocotyl.m` [`mask2clipped.m`] | **done** (`src/lower.rs`), matches MATLAB to rounding |
-| Segmentation, upper hypocotyl | `segmentUpperHypocotyl.m` and the models in `HQ.mat` | **done, not yet checked on real data** (`src/upper.rs`, `src/nets.rs`); only `nopts = 0` [no optimizer] |
+| Segmentation, upper hypocotyl | `segmentUpperHypocotyl.m` and the models in `HQ.mat` | **done** (`src/upper.rs`, `src/nets.rs`); only `nopts = 0` [no optimizer]. Networks, contour and score match MATLAB on real data [contour within 1e-11 px]; `pcaMidline` needs the training scores the newest `export_for_rust.m` saves |
 | Remapping, reading experiments, saving results | `HypoQuantyl.m` | later |
 
 Tracking was done first because it takes most of the run time, and it does

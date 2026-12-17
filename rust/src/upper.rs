@@ -5,7 +5,7 @@
 
 use crate::contour::*;
 use crate::image::Image;
-use crate::midline::{nate_midline, MidlineParams};
+use crate::midline::{Midline, MidlineParams, PcaMidline};
 use crate::models::Store;
 use crate::nets::{Cnn, Fitnet};
 use anyhow::{bail, Context, Result};
@@ -136,8 +136,13 @@ pub struct UpperModels {
     pub npw: usize,
     pub nsplt: usize,
     pub shapes: Vec<Shape>,
+    /// Segment lengths of the contour [HQ.mat's slens]
     pub seg_lengths: Vec<usize>,
-    pub midline: MidlineParams,
+    /// Straighten the top and bottom after each iteration [toFix], with
+    /// these segment lengths
+    pub fix: Option<Vec<usize>>,
+    /// HQ.mat's `mline`, also used for the lower hypocotyl
+    pub mline: Midline,
     pub score: MidlineScore,
     pub hist: HistNorm,
 }
@@ -148,8 +153,73 @@ fn struct_fields(v: &Value) -> Vec<(&String, &Value)> {
         .unwrap_or_default()
 }
 
+/// HQ.mat's `mline`: `nateMidline` or `pcaMidline` with the settings the
+/// function handle captured.
+pub fn load_midline(st: &Store) -> Result<Midline> {
+    let ml = ["mline"];
+    let text = st
+        .hq("mline")
+        .and_then(|h| h.get("text"))
+        .and_then(Value::as_str)
+        .unwrap_or("");
+    let num =
+        |n: &str, d: f64| -> Result<f64> { Ok(st.opt_vec(st.var(&ml, n))?.map_or(d, |v| v[0])) };
+    let seg_lengths: Vec<usize> = st
+        .opt_vec(st.var(&ml, "seg_lengths"))?
+        .unwrap_or_else(|| vec![53.0, 52.0, 53.0, 51.0])
+        .iter()
+        .map(|&x| x as usize)
+        .collect();
+    let mpts = num("mpts", 50.0)? as usize;
+    if text.contains("nateMidline") {
+        Ok(Midline::Nate {
+            seg_lengths,
+            params: MidlineParams {
+                rho: num("rho", 5.0)?,
+                edg: num("edg", 3.0)? as usize,
+                res: num("res", 0.1)?,
+                mpts,
+            },
+        })
+    } else if text.contains("pcaMidline") {
+        let load = |n: &str| -> Result<(Pca, usize, crate::matrix::Mat)> {
+            let v = st.need(&ml, n)?;
+            let (p, k, _) = st.pca(v).with_context(|| format!("midline model {n}"))?;
+            let s = st.pca_scores(v)?.with_context(|| {
+                format!(
+                    "the model export has no training scores for the midline model {n}: \
+                     run export_for_rust.m again [it saves them since Dec 2026]"
+                )
+            })?;
+            Ok((p, k, s))
+        };
+        let (pcv, kc, cs) = load("pcv")?;
+        let (pmv, km, ms) = load("pmv")?;
+        let ncv = num("ncv", kc as f64)? as usize;
+        let nmv = num("nmv", km as f64)? as usize;
+        Ok(Midline::Pca(PcaMidline::new(
+            pcv,
+            &cs,
+            pmv,
+            &ms,
+            ncv,
+            nmv,
+            seg_lengths,
+            mpts,
+        )?))
+    } else {
+        bail!("midline method '{text}' is not ported [nateMidline and pcaMidline are]")
+    }
+}
+
 impl UpperModels {
     pub fn load(st: &Store) -> Result<UpperModels> {
+        UpperModels::load_with_midline(st, None)
+    }
+
+    /// Load with another midline method than HQ.mat's [for checking the
+    /// other steps].
+    pub fn load_with_midline(st: &Store, mline: Option<Midline>) -> Result<UpperModels> {
         let cp = ["cpredict"];
         let nb = st
             .cnn(st.need(&["bpredict"], "Nb")?)
@@ -200,12 +270,17 @@ impl UpperModels {
         let npw = st
             .opt_vec(st.var(&cp, "npw"))?
             .map_or(kw, |v| v[0] as usize);
-        if st
+        let usz = |v: Vec<f64>| -> Vec<usize> { v.iter().map(|&x| x as usize).collect() };
+        let fix = if st
             .opt_vec(st.var(&cp, "toFix"))?
-            .map_or(false, |v| v[0] != 0.0)
+            .is_some_and(|v| v[0] != 0.0)
         {
-            bail!("toFix [straightening the contour's top and bottom] is not ported yet");
-        }
+            Some(usz(st
+                .opt_vec(st.var(&cp, "seg_lengths"))?
+                .unwrap_or_else(|| vec![53.0, 52.0, 53.0, 51.0])))
+        } else {
+            None
+        };
         let num_list = |name: &str, d: &[f64]| -> Result<Vec<f64>> {
             Ok(st.opt_vec(st.var(&cp, name))?.unwrap_or_else(|| d.to_vec()))
         };
@@ -215,32 +290,14 @@ impl UpperModels {
             .collect();
         let shapes = setup_shapes(&shps, &num_list("zoomLvl", &[0.5, 1.5])?)?;
 
-        // Midline settings captured by mline [nateMidline]
-        let ml = ["mline"];
-        let mtext = st
-            .hq("mline")
-            .and_then(|h| h.get("text"))
-            .and_then(Value::as_str)
-            .unwrap_or("");
-        if !mtext.contains("nateMidline") {
-            bail!("midline method '{mtext}' is not ported [only nateMidline]");
-        }
-        let g = |n: &str, d: f64| -> Result<f64> {
-            Ok(st.opt_vec(st.var(&ml, n))?.map_or(d, |v| v[0]))
+        let mline = match mline {
+            Some(m) => m,
+            None => load_midline(st)?,
         };
-        let midline = MidlineParams {
-            rho: g("rho", 5.0)?,
-            edg: g("edg", 3.0)? as usize,
-            res: g("res", 0.1)?,
-            mpts: g("mpts", 50.0)? as usize,
+        let seg_lengths = match st.opt_vec(st.hq("slens"))? {
+            Some(v) => usz(v),
+            None => mline.seg_lengths().to_vec(),
         };
-        let seg_lengths: Vec<usize> = st
-            .opt_vec(st.var(&ml, "seg_lengths"))?
-            .or(st.opt_vec(st.var(&cp, "seg_lengths"))?)
-            .unwrap_or_else(|| vec![53.0, 52.0, 53.0, 51.0])
-            .iter()
-            .map(|&x| x as usize)
-            .collect();
 
         // Score: mgrade(mcnv(msample(img, m)))
         let score = MidlineScore {
@@ -292,11 +349,23 @@ impl UpperModels {
             nsplt,
             shapes,
             seg_lengths,
-            midline,
+            fix,
+            mline,
             score,
             hist,
         })
     }
+}
+
+/// Intermediate values of one contour iteration [for checking].
+#[derive(Clone, Debug)]
+pub struct Step {
+    pub zvec: Vec<ZRow>,
+    pub projected: Vec<Vec<f64>>,
+    pub dvec: Vec<[f64; 3]>,
+    pub targets: Vec<[f64; 3]>,
+    pub whole: Vec<[f64; 3]>,
+    pub local: Vec<[f64; 3]>,
 }
 
 /// One prediction [the fields of segmentUpperHypocotyl's init, opt and flp].
@@ -342,21 +411,39 @@ fn rows_of(img: &Image, a: usize, b: usize) -> Vec<f64> {
 impl UpperModels {
     /// `predictFromImage(img, bpredict, zpredict, cpredict, mline, mscore)`
     pub fn predict(&self, img: &Image) -> Result<Prediction> {
+        let bvec = self.bvec(img)?;
+        let z = self.zvec(img, bvec)?;
+        let c = self.contour(img, &z)?;
+        let m = self.mline.trace(&c)?;
+        let g = self.score.score(img, &m)?;
+        Ok(Prediction {
+            z,
+            b: vec![m[0]],
+            c,
+            m,
+            g,
+        })
+    }
+
+    /// `predictBvectorFromImage`: x of the hypocotyl's base from the bottom
+    /// 11 rows; y is 5 rows above the bottom.
+    pub fn bvec(&self, img: &Image) -> Result<[f64; 2]> {
         let isz = img.rows;
         if isz < 11 {
             bail!("upper image has only {isz} rows");
         }
-        // B-vector from the bottom 11 rows
         let w = rows_of(img, isz - 11, isz);
         let bx = *self
             .nb
             .predict(&w, 11, img.cols)?
             .first()
             .context("Nb gave no output")?;
-        let bvec = [bx, isz as f64 - 5.0];
+        Ok([bx, isz as f64 - 5.0])
+    }
 
-        // Z-vector: PC scores from the networks, back to [mid , tangent], add
-        // normals, then move by the B-vector
+    /// `predictZvectorFromImage` moved by the B-vector: PC scores from the
+    /// networks, back to [mid , tangent], with normals added.
+    pub fn zvec(&self, img: &Image, bvec: [f64; 2]) -> Result<Vec<ZRow>> {
         let mut scores = Vec::new();
         for n in &self.nz {
             scores.extend(n.predict(&img.data, img.rows, img.cols)?);
@@ -377,7 +464,7 @@ impl UpperModels {
             },
             mean: self.pz.mean.clone(),
         }
-        .simulate(&scores);
+        .simulate(&scores[..k]);
         let n = self.nsegs;
         if zp.len() != 4 * n {
             bail!("Z-vector PCA gives {} values for {n} segments", zp.len());
@@ -389,22 +476,22 @@ impl UpperModels {
             r[0] += bvec[0];
             r[1] += bvec[1];
         }
+        Ok(z)
+    }
 
-        let c = self.contour(img, &z)?;
-        let m = nate_midline(&c, &self.seg_lengths, &self.midline)?;
-        let g = self.score.score(img, &m)?;
-        Ok(Prediction {
-            z,
-            b: vec![m[0]],
-            c,
-            m,
-            g,
-        })
+    pub fn contour(&self, img: &Image, z0: &[ZRow]) -> Result<Vec<[f64; 2]>> {
+        self.contour_traced(img, z0, None)
     }
 
     /// `displacementWindowPredictor(img, 'z', z, ...)`: contour from a
     /// Z-vector, refined once per D-vector network.
-    pub fn contour(&self, img: &Image, z0: &[ZRow]) -> Result<Vec<[f64; 2]>> {
+    /// The same, keeping every step of every iteration in `trace`.
+    pub fn contour_traced(
+        &self,
+        img: &Image,
+        z0: &[ZRow],
+        mut trace: Option<&mut Vec<Step>>,
+    ) -> Result<Vec<[f64; 2]>> {
         let pimg = PaddedImage::new(img);
         let mut z = z0.to_vec();
         let mut cpre: Vec<[f64; 3]> = Vec::new();
@@ -424,6 +511,7 @@ impl UpperModels {
                 );
             }
             let mut d = Vec::with_capacity(z.len());
+            let mut prj = Vec::with_capacity(z.len());
             let mut row = vec![0.0; ptch.cols];
             for e in 0..ptch.rows {
                 for (j, r) in row.iter_mut().enumerate() {
@@ -431,15 +519,32 @@ impl UpperModels {
                 }
                 let s = pp.scores(&row, pp.eig.cols);
                 let o = net.predict(&s)?;
+                if trace.is_some() {
+                    prj.push(s);
+                }
                 d.push(match o.len() {
                     2 => [o[0], o[1], 1.0],
                     3 => [o[0], o[1], o[2]],
                     k => bail!("D-vector network gave {k} outputs"),
                 });
             }
-            cpre = compute_targets(&d, &z);
-            cpre = whole_smoothing(&cpre, &self.pdx, &self.pdy, self.npx, self.npy);
-            cpre = local_smoothing(&cpre, self.nsplt, &self.pdw, self.npw);
+            let targets = compute_targets(&d, &z);
+            let whole = whole_smoothing(&targets, &self.pdx, &self.pdy, self.npx, self.npy);
+            let local = local_smoothing(&whole, self.nsplt, &self.pdw, self.npw);
+            cpre = match &self.fix {
+                Some(sl) => straighten_segment(&local, sl)?,
+                None => local.clone(),
+            };
+            if let Some(t) = trace.as_deref_mut() {
+                t.push(Step {
+                    zvec: z.clone(),
+                    projected: prj,
+                    dvec: d,
+                    targets,
+                    whole,
+                    local,
+                });
+            }
         }
         let mut c: Vec<[f64; 2]> = cpre.iter().map(|p| [p[0], p[1]]).collect();
         if let (Some(a), Some(b)) = (c.first().copied(), c.last().copied()) {

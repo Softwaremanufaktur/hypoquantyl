@@ -508,6 +508,11 @@ v = struct('type', 'pca', 'numberOfPCs', p.NumberOfPCs, ...
     'zscore', double(~isempty(p.ZScoreNormalize) && p.ZScoreNormalize));
 v.eigVecs  = bin(p.EigVecs(k), fid);
 v.meanVals = bin(p.MeanVals, fid);
+% Training scores: pcaMidline maps contour scores to midline scores with them
+try
+    v.scores = bin(p.PCAScores(':', k), fid);
+catch
+end
 if v.zscore
     v.mu    = bin(p.getZScoreNorm('Mu'), fid);
     v.sigma = bin(p.getZScoreNorm('Sigma'), fid);

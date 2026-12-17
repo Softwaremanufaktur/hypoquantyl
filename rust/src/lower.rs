@@ -6,7 +6,7 @@
 use crate::grid::fspecial_disk;
 use crate::matlab::{bracket, linspace};
 use crate::matrix::Mat;
-use crate::midline::{nate_midline, MidlineParams};
+use crate::midline::{Midline, MidlineParams};
 use crate::morph::{bwboundaries, imdilate, imfilter_logical, strel_disk};
 use anyhow::{bail, Context, Result};
 use serde::{Deserialize, Serialize};
@@ -68,7 +68,16 @@ pub struct LowerResult {
 /// the bottom; the second attempt always fails there [its arguments are
 /// passed in the wrong order], so only the first and third are tried here.
 pub fn mask2clipped(msk: &Mat, lp: &LowerParams) -> Result<LowerResult> {
-    match mask2clipped_once(msk, lp) {
+    let ml = Midline::Nate {
+        seg_lengths: lp.seg_lengths.clone(),
+        params: lp.midline(),
+    };
+    mask2clipped_with(msk, lp, &ml)
+}
+
+/// `mask2clipped` with the midline method of the models [HQ.mat's mline].
+pub fn mask2clipped_with(msk: &Mat, lp: &LowerParams, ml: &Midline) -> Result<LowerResult> {
+    match mask2clipped_once(msk, lp, ml) {
         Ok(r) => Ok(r),
         Err(first) => {
             const BLK: usize = 15;
@@ -77,15 +86,15 @@ pub fn mask2clipped(msk: &Mat, lp: &LowerParams) -> Result<LowerResult> {
             }
             let keep = msk.rows - 2 * BLK;
             let cut = Mat::from_fn(keep, msk.cols, |r, c| msk.get(r, c));
-            mask2clipped_once(&cut, lp).with_context(|| format!("{first:#}"))
+            mask2clipped_once(&cut, lp, ml).with_context(|| format!("{first:#}"))
         }
     }
 }
 
-fn mask2clipped_once(msk: &Mat, lp: &LowerParams) -> Result<LowerResult> {
+fn mask2clipped_once(msk: &Mat, lp: &LowerParams, ml: &Midline) -> Result<LowerResult> {
     let c = extract_contour(msk, lp)?;
     let c = raw2clipped(&c, &lp.seg_lengths)?;
-    let m = nate_midline(&c, &lp.seg_lengths, &lp.midline())?;
+    let m = ml.trace(&c)?;
     Ok(LowerResult {
         contour: c,
         midline: m,

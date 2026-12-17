@@ -354,6 +354,14 @@ impl Store {
         Ok((p, k, size))
     }
 
+    /// Training scores of a PCA [`PCAScores`], if the export has them.
+    pub fn pca_scores(&self, v: &Value) -> Result<Option<Mat>> {
+        match self.resolve(v).get("scores") {
+            Some(s) => Ok(Some(self.mat(s)?)),
+            None => Ok(None),
+        }
+    }
+
     /// Number of entries [the data size] of an `InputData` field or a PCA.
     pub fn input_width(&self, v: &Value) -> Option<usize> {
         let v = self.resolve(v);
