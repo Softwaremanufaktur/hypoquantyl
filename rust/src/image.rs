@@ -34,12 +34,27 @@ impl Image {
         Image { rows, cols, data }
     }
 
-    /// Read an image file. Colour images are turned into gray with MATLAB's
-    /// `rgb2gray` weights; HypoQuantyl's own images are gray already.
+    /// Read an image file. Gray and palette images give their stored values,
+    /// as `imread` does [palette images: the palette index, not the colour].
+    /// Colour images are turned into gray with MATLAB's `rgb2gray` weights.
     pub fn load(path: impl AsRef<Path>) -> Result<Self> {
         let path = path.as_ref();
-        let img = ::image::open(path)
-            .with_context(|| format!("could not read image {}", path.display()))?;
+        let img = match ::image::open(path) {
+            Ok(img) => img,
+            Err(e) => {
+                // Palette TIFFs and some others: read the raw values ourselves
+                let is_tiff = path
+                    .extension()
+                    .and_then(|x| x.to_str())
+                    .is_some_and(|x| x.eq_ignore_ascii_case("tif") || x.eq_ignore_ascii_case("tiff"));
+                if is_tiff {
+                    let bytes = std::fs::read(path).with_context(|| format!("could not read image {}", path.display()))?;
+                    return crate::tiff::read(&bytes)
+                        .with_context(|| format!("could not read image {} [{e}]", path.display()));
+                }
+                return Err(e).with_context(|| format!("could not read image {}", path.display()));
+            }
+        };
         let (cols, rows) = (img.width() as usize, img.height() as usize);
         let mut data = vec![0.0; rows * cols];
         let mut put = |x: u32, y: u32, v: f64| data[x as usize * rows + y as usize] = v;

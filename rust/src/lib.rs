@@ -15,4 +15,5 @@ pub mod image;
 pub mod io;
 pub mod matlab;
 pub mod optim;
+pub mod tiff;
 pub mod tracking;

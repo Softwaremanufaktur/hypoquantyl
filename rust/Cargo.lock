@@ -132,10 +132,12 @@ name = "hypoquantyl"
 version = "0.1.0"
 dependencies = [
  "anyhow",
+ "flate2",
  "image",
  "rayon",
  "serde",
  "serde_json",
+ "weezl",
 ]
 
 [[package]]
