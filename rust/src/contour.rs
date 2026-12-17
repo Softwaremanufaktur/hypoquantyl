@@ -567,3 +567,32 @@ mod tests {
         assert_eq!(f[1], [90.0, 40.0]);
     }
 }
+
+/// `straightenSegment(crv, seg_lengths, 1)` with the third column set to 1:
+/// replace the top [2nd] and bottom [4th] segments of an open contour by
+/// straight lines between their end points.
+pub fn straighten_segment(c: &[[f64; 3]], seg_lengths: &[usize]) -> Result<Vec<[f64; 3]>> {
+    if seg_lengths.len() < 4 {
+        bail!("straightening needs 4 segment lengths");
+    }
+    // Closed copy, as isOpen = 1 does
+    let mut crv: Vec<[f64; 2]> = c.iter().map(|p| [p[0], p[1]]).collect();
+    if let Some(&f) = crv.first() {
+        crv.push(f);
+    }
+    // getSegment: L = cumsum([1 , slens]); segment k is L(k) : L(k+1) - 1
+    let mut l = vec![1usize];
+    for s in seg_lengths {
+        l.push(l[l.len() - 1] + s);
+    }
+    for k in [2usize, 4] {
+        let (a, b) = (l[k - 1] - 1, l[k] - 2); // 0-based, inclusive
+        if b >= crv.len() || b < a {
+            bail!("contour of {} points is shorter than its segments", c.len());
+        }
+        let line = crate::lower::interpolate_outline(&[crv[a], crv[b]], seg_lengths[k - 1])?;
+        crv[a..=b].copy_from_slice(&line);
+    }
+    crv.pop();
+    Ok(crv.into_iter().map(|p| [p[0], p[1], 1.0]).collect())
+}

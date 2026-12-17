@@ -10,6 +10,7 @@
 
 use crate::curve::Curve;
 use crate::matlab::{bracket, gradient_rows, linspace};
+use crate::matrix::Mat;
 use crate::optim::{fminbnd, FminbndOptions};
 use anyhow::{bail, Context, Result};
 use std::f64::consts::PI;
@@ -399,5 +400,145 @@ mod tests {
         assert_eq!(r.len(), 10);
         assert_eq!(r[0], [0.0, 0.0]);
         assert_eq!(r[9], [10.0, 0.0]);
+    }
+}
+
+/// `pcaMidline(crv, pcv, pmv, slens, mpts, ncv, nmv)`: midline predicted
+/// from the contour by a linear map between the PC scores of training
+/// contours and of their midlines.
+#[derive(Clone, Debug)]
+pub struct PcaMidline {
+    /// Contour PCA [eigenvectors with ncv columns, means of x then y]
+    pub contour: crate::contour::Pca,
+    /// Midline PCA [nmv columns]
+    pub midline: crate::contour::Pca,
+    /// `cscrs \ mscrs` [ncv x nmv]
+    pub map: Mat,
+    /// Points of the predicted midline [half the midline PCA's width]
+    pub msz: usize,
+    pub seg_lengths: Vec<usize>,
+    pub mpts: usize,
+}
+
+impl PcaMidline {
+    /// From both PCAs and their training scores [the first ncv and nmv
+    /// columns are used].
+    pub fn new(
+        contour: crate::contour::Pca,
+        cscores: &Mat,
+        midline: crate::contour::Pca,
+        mscores: &Mat,
+        ncv: usize,
+        nmv: usize,
+        seg_lengths: Vec<usize>,
+        mpts: usize,
+    ) -> Result<PcaMidline> {
+        let first = |m: &Mat, k: usize| -> Result<Mat> {
+            if m.cols < k {
+                bail!("PCA has {} components, {k} needed", m.cols);
+            }
+            Ok(Mat {
+                rows: m.rows,
+                cols: k,
+                data: m.data[..m.rows * k].to_vec(),
+            })
+        };
+        let map = crate::matrix::lstsq(&first(cscores, ncv)?, &first(mscores, nmv)?)?;
+        let msz = (midline.mean.len() as f64 / 2.0).round() as usize;
+        Ok(PcaMidline {
+            contour: crate::contour::Pca {
+                eig: first(&contour.eig, ncv)?,
+                mean: contour.mean,
+            },
+            midline: crate::contour::Pca {
+                eig: first(&midline.eig, nmv)?,
+                mean: midline.mean,
+            },
+            map,
+            msz,
+            seg_lengths,
+            mpts,
+        })
+    }
+
+    pub fn trace(&self, crv: &[[f64; 2]]) -> Result<Vec<[f64; 2]>> {
+        let n = crv.len();
+        if 2 * n != self.contour.mean.len() {
+            bail!(
+                "contour has {n} points but the midline model expects {}",
+                self.contour.mean.len() / 2
+            );
+        }
+        // crv(:)': all x, then all y
+        let v: Vec<f64> = crv
+            .iter()
+            .map(|p| p[0])
+            .chain(crv.iter().map(|p| p[1]))
+            .collect();
+        let cscr = self.contour.scores(&v, self.contour.eig.cols);
+        let mpre: Vec<f64> = (0..self.map.cols)
+            .map(|j| {
+                cscr.iter()
+                    .enumerate()
+                    .map(|(i, s)| s * self.map.get(i, j))
+                    .sum()
+            })
+            .collect();
+        let mprj = self.midline.simulate(&mpre);
+        let msz = self.msz;
+        if mprj.len() < 2 * msz || msz < 2 {
+            bail!("midline model has {} values", mprj.len());
+        }
+        let mut m: Vec<[f64; 2]> = (0..msz).map(|i| [mprj[i], mprj[msz + i]]).collect();
+        // Ends on the middle of the bottom [4] and top [2] segments
+        let mid = |seg: usize| -> Result<[f64; 2]> {
+            let l: Vec<usize> = std::iter::once(1)
+                .chain(self.seg_lengths.iter().scan(1, |a, &s| {
+                    *a += s;
+                    Some(*a)
+                }))
+                .collect();
+            if l.len() < 5 {
+                bail!("midline needs 4 segment lengths");
+            }
+            let (a, b) = (l[seg - 1], l[seg] - 1); // 1-based, inclusive
+            let k = b + 1 - a;
+            let i = a + ((k as f64) / 2.0).round() as usize - 1; // 1-based
+            crv.get(i - 1)
+                .copied()
+                .context("contour shorter than its segments")
+        };
+        m[0] = mid(4)?;
+        m[msz - 1] = mid(2)?;
+        crate::lower::interpolate_outline(&m, self.mpts)
+    }
+}
+
+/// The midline method a model set uses [HQ.mat's `mline`].
+#[derive(Clone, Debug)]
+pub enum Midline {
+    Nate {
+        seg_lengths: Vec<usize>,
+        params: MidlineParams,
+    },
+    Pca(PcaMidline),
+}
+
+impl Midline {
+    pub fn trace(&self, c: &[[f64; 2]]) -> Result<Vec<[f64; 2]>> {
+        match self {
+            Midline::Nate {
+                seg_lengths,
+                params,
+            } => nate_midline(c, seg_lengths, params),
+            Midline::Pca(p) => p.trace(c),
+        }
+    }
+
+    pub fn seg_lengths(&self) -> &[usize] {
+        match self {
+            Midline::Nate { seg_lengths, .. } => seg_lengths,
+            Midline::Pca(p) => &p.seg_lengths,
+        }
     }
 }

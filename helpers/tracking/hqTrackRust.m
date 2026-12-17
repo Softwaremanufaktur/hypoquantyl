@@ -106,6 +106,11 @@ for frm = 1 : s.pairs
 end
 
 T = [];
+if ~isempty(args.process) && ~isfield(s, 'kinematics')
+    error('hqTrackRust:outdated', ['The Rust tool gave no velocity and REGR: ' ...
+        'it is older than HypoQuantyl.\nOpen build_rust.m and press Run, then ' ...
+        'start again.']);
+end
 if ~isempty(args.process)
     T = buildT(F, s.kinematics, npcts, args.process, args.info);
 end

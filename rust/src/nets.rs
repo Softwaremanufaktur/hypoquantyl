@@ -104,6 +104,63 @@ fn out_size(n: usize, pad: usize, k: usize, s: usize) -> Result<usize> {
     Ok((n - k) / s + 1)
 }
 
+/// Convolution with stride and dilation 1: the input is padded once, then
+/// each filter weight adds a shifted copy of a whole input column to the
+/// output column [contiguous, so it vectorizes]. Output channels run in
+/// parallel. Sums are kept in f64.
+fn conv_fast(
+    t: &Tensor,
+    wsize: [usize; 4],
+    weights: &[f32],
+    bias: &[f32],
+    padding: [usize; 4],
+    oh: usize,
+    ow: usize,
+) -> Tensor {
+    use rayon::prelude::*;
+    let [fh, fw, cin, cout] = wsize;
+    let (ph, pw) = (t.h + padding[0] + padding[1], t.w + padding[2] + padding[3]);
+    let mut pin = vec![0f64; ph * pw * cin];
+    for c in 0..cin {
+        for x in 0..t.w {
+            let dst = padding[0] + ph * (x + padding[2] + pw * c);
+            for y in 0..t.h {
+                pin[dst + y] = t.at(y, x, c) as f64;
+            }
+        }
+    }
+    let chans: Vec<Vec<f32>> = (0..cout)
+        .into_par_iter()
+        .map(|k| {
+            let mut acc = vec![bias[k] as f64; oh * ow];
+            for c in 0..cin {
+                for j in 0..fw {
+                    for i in 0..fh {
+                        let w = weights[i + fh * (j + fw * (c + cin * k))] as f64;
+                        if w == 0.0 {
+                            continue;
+                        }
+                        for ox in 0..ow {
+                            let src = &pin[i + ph * (ox + j + pw * c)..][..oh];
+                            let dst = &mut acc[oh * ox..][..oh];
+                            for (d, s) in dst.iter_mut().zip(src) {
+                                *d += w * s;
+                            }
+                        }
+                    }
+                }
+            }
+            acc.into_iter().map(|v| v as f32).collect()
+        })
+        .collect();
+    Tensor {
+        h: oh,
+        w: ow,
+        c: cout,
+        data: chans.concat(),
+    }
+}
+
 fn apply(l: &Layer, t: Tensor) -> Result<Tensor> {
     Ok(match l {
         Layer::Input { size, mean } => {
@@ -161,6 +218,9 @@ fn apply(l: &Layer, t: Tensor) -> Result<Tensor> {
             let (eh, ew) = ((fh - 1) * dilation[0] + 1, (fw - 1) * dilation[1] + 1);
             let oh = out_size(t.h, padding[0] + padding[1], eh, stride[0])?;
             let ow = out_size(t.w, padding[2] + padding[3], ew, stride[1])?;
+            if *stride == [1, 1] && *dilation == [1, 1] {
+                return Ok(conv_fast(&t, *wsize, weights, bias, *padding, oh, ow));
+            }
             let mut out = vec![0f32; oh * ow * cout];
             for k in 0..cout {
                 for ox in 0..ow {

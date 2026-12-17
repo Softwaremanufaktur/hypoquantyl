@@ -5,7 +5,7 @@
 //! float64 values [column-major] holding the upper images and lower masks.
 
 use crate::image::Image;
-use crate::lower::{mask2clipped, LowerParams};
+use crate::lower::{mask2clipped_with, LowerParams};
 use crate::matrix::Mat;
 use crate::models::Store;
 use crate::upper::{Prediction, UpperModels};
@@ -160,13 +160,14 @@ fn segment_frame(
     let lower = match &f.lower {
         None => Err(anyhow::anyhow!("Lower mask empty")),
         Some(s) => slot(data, s).and_then(|d| {
-            mask2clipped(
+            mask2clipped_with(
                 &Mat {
                     rows: s.rows,
                     cols: s.cols,
                     data: d,
                 },
                 lp,
+                &um.mline,
             )
         }),
     };
@@ -201,10 +202,7 @@ pub fn run_segment_job(job: &SegmentJob, log: &(dyn Fn(&str) + Sync)) -> Result<
         smth: job.params.smth,
         npts: job.params.npts,
         seg_lengths: um.seg_lengths.clone(),
-        rho: um.midline.rho,
-        edg: um.midline.edg,
-        res: um.midline.res,
-        mpts: um.midline.mpts,
+        ..LowerParams::default()
     };
     let data = read_f64s(&job.data)?;
     let n = job.frames.len();
