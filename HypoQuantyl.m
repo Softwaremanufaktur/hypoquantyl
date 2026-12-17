@@ -253,8 +253,19 @@ T = trackingToCondor(GIMGS, GMIDS, enms, gnms, gidxs, sidxs, ...
     'othr', othr, 'vrng', vrng, 'fmax', fmax, 'ki', ki, 'ni', ni, ...
     'kdate', edate, 'tdir', [], 'sav', 0, 'par', par, 'rust', rust);
 
-% Extract Tracking Results
-Tb = cellfun(@(x) x.T, T, 'UniformOutput', 0);
+% Extract Tracking Results. A seedling whose tracking failed has no result:
+% stop with its error if none succeeded, else carry on without it
+tok = cellfun(@(x) isfield(x, 'isgood') && x.isgood, T);
+if ~any(tok)
+    terr = T{1}.err;
+    if isempty(terr); error('Tracking failed for every seedling.'); end
+    error('HypoQuantyl:tracking', 'Tracking failed for every seedling. First error:\n%s', ...
+        terr.getReport('basic'));
+elseif ~all(tok)
+    warning('Tracking failed for %d of %d seedlings; they are left out [errors above].', ...
+        sum(~tok), numel(tok));
+end
+Tb = cellfun(@(x) x.T, T(tok), 'UniformOutput', 0);
 
 % ------------------------ Tracking Post-Processing -------------------------- %
 % Concatenate and average tracking results
