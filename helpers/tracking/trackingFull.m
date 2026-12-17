@@ -56,7 +56,8 @@ catch err
     %% If error
     T      = [];
     isgood = false;
-    err.getReport;
+    fprintf(2, '\nTracking failed for %s seedling %d:\n%s\n\n', ...
+        GenotypeName, SeedlingIndex, err.getReport);
 end
 
 %% Output
