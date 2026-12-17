@@ -19,13 +19,21 @@ struct Reader<'a> {
 impl Reader<'_> {
     fn u16(&self, at: usize) -> Result<u16> {
         let s = self.b.get(at..at + 2).context("TIFF file is cut short")?;
-        Ok(if self.le { u16::from_le_bytes([s[0], s[1]]) } else { u16::from_be_bytes([s[0], s[1]]) })
+        Ok(if self.le {
+            u16::from_le_bytes([s[0], s[1]])
+        } else {
+            u16::from_be_bytes([s[0], s[1]])
+        })
     }
 
     fn u32(&self, at: usize) -> Result<u32> {
         let s = self.b.get(at..at + 4).context("TIFF file is cut short")?;
         let a = [s[0], s[1], s[2], s[3]];
-        Ok(if self.le { u32::from_le_bytes(a) } else { u32::from_be_bytes(a) })
+        Ok(if self.le {
+            u32::from_le_bytes(a)
+        } else {
+            u32::from_be_bytes(a)
+        })
     }
 }
 
@@ -39,7 +47,11 @@ fn values(r: &Reader, entry: usize) -> Result<Vec<u64>> {
         4 => 4,
         _ => return Ok(Vec::new()), // not needed here
     };
-    let at = if n * size <= 4 { entry + 8 } else { r.u32(entry + 8)? as usize };
+    let at = if n * size <= 4 {
+        entry + 8
+    } else {
+        r.u32(entry + 8)? as usize
+    };
     (0..n)
         .map(|i| {
             let p = at + i * size;
@@ -70,7 +82,11 @@ pub fn read(bytes: &[u8]) -> Result<Image> {
         let e = ifd + 2 + 12 * i;
         tag.insert(r.u16(e)?, values(&r, e)?);
     }
-    let one = |t: u16, default: u64| tag.get(&t).and_then(|v| v.first().copied()).unwrap_or(default);
+    let one = |t: u16, default: u64| {
+        tag.get(&t)
+            .and_then(|v| v.first().copied())
+            .unwrap_or(default)
+    };
 
     let width = one(256, 0) as usize;
     let height = one(257, 0) as usize;
@@ -82,28 +98,44 @@ pub fn read(bytes: &[u8]) -> Result<Image> {
     let predictor = one(317, 1);
     let format = one(339, 1);
     ensure!(width > 0 && height > 0, "TIFF has no image size");
-    ensure!(spp == 1, "only single-channel TIFFs are read here [{spp} channels]");
+    ensure!(
+        spp == 1,
+        "only single-channel TIFFs are read here [{spp} channels]"
+    );
     ensure!(bps == 8 || bps == 16, "{bps}-bit TIFFs are not supported");
     ensure!(format == 1, "only unsigned integer TIFFs are supported");
-    ensure!(matches!(photometric, 0 | 1 | 3), "TIFF colour type {photometric} is not supported");
+    ensure!(
+        matches!(photometric, 0 | 1 | 3),
+        "TIFF colour type {photometric} is not supported"
+    );
     ensure!(planar == 1 || spp == 1, "planar TIFFs are not supported");
     let bpp = (bps / 8) as usize;
 
     // Blocks: strips [full width] or tiles
     let (bw, bh, offs, lens) = if let (Some(o), Some(l)) = (tag.get(&324), tag.get(&325)) {
-        (one(322, 0) as usize, one(323, 0) as usize, o.clone(), l.clone())
+        (
+            one(322, 0) as usize,
+            one(323, 0) as usize,
+            o.clone(),
+            l.clone(),
+        )
     } else {
         let rps = (one(278, height as u64) as usize).min(height);
         let o = tag.get(&273).context("TIFF has no image data")?.clone();
         let l = tag.get(&279).context("TIFF has no strip sizes")?.clone();
         (width, rps, o, l)
     };
-    ensure!(bw > 0 && bh > 0 && offs.len() == lens.len(), "TIFF block layout is broken");
+    ensure!(
+        bw > 0 && bh > 0 && offs.len() == lens.len(),
+        "TIFF block layout is broken"
+    );
     let across = width.div_ceil(bw);
 
     let mut data = vec![0.0; width * height];
     for (k, (&o, &l)) in offs.iter().zip(&lens).enumerate() {
-        let raw = bytes.get(o as usize..(o + l) as usize).context("TIFF file is cut short")?;
+        let raw = bytes
+            .get(o as usize..(o + l) as usize)
+            .context("TIFF file is cut short")?;
         let mut blk = decompress(raw, compression).with_context(|| format!("TIFF block {k}"))?;
         let need = bw * bh * bpp;
         if blk.len() < need {
@@ -142,7 +174,9 @@ fn decompress(raw: &[u8], method: u64) -> Result<Vec<u8>> {
             .map_err(|e| anyhow::anyhow!("LZW data is broken: {e}"))?,
         8 | 32946 => {
             let mut out = Vec::new();
-            flate2::read::ZlibDecoder::new(raw).read_to_end(&mut out).context("Deflate data is broken")?;
+            flate2::read::ZlibDecoder::new(raw)
+                .read_to_end(&mut out)
+                .context("Deflate data is broken")?;
             out
         }
         32773 => packbits(raw),
@@ -181,7 +215,11 @@ fn undo_predictor(blk: &mut [u8], w: usize, bpp: usize, le: bool) {
         } else {
             let get = |r: &[u8], x: usize| {
                 let b = [r[2 * x], r[2 * x + 1]];
-                if le { u16::from_le_bytes(b) } else { u16::from_be_bytes(b) }
+                if le {
+                    u16::from_le_bytes(b)
+                } else {
+                    u16::from_be_bytes(b)
+                }
             };
             for x in 1..row.len() / 2 {
                 let v = get(row, x).wrapping_add(get(row, x - 1));
@@ -199,7 +237,17 @@ mod tests {
     use std::io::Write;
 
     /// Minimal TIFF writer for tests: one strip per `rps` rows
-    fn tiff(le: bool, w: u32, h: u32, bps: u16, photometric: u16, compression: u16, predictor: u16, strips: &[Vec<u8>], rps: u32) -> Vec<u8> {
+    fn tiff(
+        le: bool,
+        w: u32,
+        h: u32,
+        bps: u16,
+        photometric: u16,
+        compression: u16,
+        predictor: u16,
+        strips: &[Vec<u8>],
+        rps: u32,
+    ) -> Vec<u8> {
         let p16 = |v: u16| if le { v.to_le_bytes() } else { v.to_be_bytes() };
         let p32 = |v: u32| if le { v.to_le_bytes() } else { v.to_be_bytes() };
         let mut out = Vec::new();
@@ -278,8 +326,21 @@ mod tests {
     fn palette_lzw_big_endian() {
         let (w, h) = (9, 4);
         let px = pixels(w, h);
-        let enc = weezl::encode::Encoder::with_tiff_size_switch(weezl::BitOrder::Msb, 8).encode(&px).unwrap();
-        let img = read(&tiff(false, w as u32, h as u32, 8, 3, 5, 1, &[enc], h as u32)).unwrap();
+        let enc = weezl::encode::Encoder::with_tiff_size_switch(weezl::BitOrder::Msb, 8)
+            .encode(&px)
+            .unwrap();
+        let img = read(&tiff(
+            false,
+            w as u32,
+            h as u32,
+            8,
+            3,
+            5,
+            1,
+            &[enc],
+            h as u32,
+        ))
+        .unwrap();
         check(&img, w, h, &px);
     }
 
@@ -295,7 +356,18 @@ mod tests {
         }
         let mut z = flate2::write::ZlibEncoder::new(Vec::new(), flate2::Compression::default());
         z.write_all(&diff).unwrap();
-        let img = read(&tiff(true, w as u32, h as u32, 8, 1, 8, 2, &[z.finish().unwrap()], h as u32)).unwrap();
+        let img = read(&tiff(
+            true,
+            w as u32,
+            h as u32,
+            8,
+            1,
+            8,
+            2,
+            &[z.finish().unwrap()],
+            h as u32,
+        ))
+        .unwrap();
         check(&img, w, h, &px);
     }
 
@@ -307,7 +379,18 @@ mod tests {
         // PackBits literal run of all bytes
         let mut pb = vec![(raw.len() - 1) as u8];
         pb.extend_from_slice(&raw);
-        let img = read(&tiff(true, w as u32, h as u32, 16, 1, 32773, 1, &[pb], h as u32)).unwrap();
+        let img = read(&tiff(
+            true,
+            w as u32,
+            h as u32,
+            16,
+            1,
+            32773,
+            1,
+            &[pb],
+            h as u32,
+        ))
+        .unwrap();
         for y in 0..h {
             for x in 0..w {
                 assert_eq!(img.data[x * h + y], vals[y * w + x] as f64);

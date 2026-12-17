@@ -43,12 +43,12 @@ impl Image {
             Ok(img) => img,
             Err(e) => {
                 // Palette TIFFs and some others: read the raw values ourselves
-                let is_tiff = path
-                    .extension()
-                    .and_then(|x| x.to_str())
-                    .is_some_and(|x| x.eq_ignore_ascii_case("tif") || x.eq_ignore_ascii_case("tiff"));
+                let is_tiff = path.extension().and_then(|x| x.to_str()).is_some_and(|x| {
+                    x.eq_ignore_ascii_case("tif") || x.eq_ignore_ascii_case("tiff")
+                });
                 if is_tiff {
-                    let bytes = std::fs::read(path).with_context(|| format!("could not read image {}", path.display()))?;
+                    let bytes = std::fs::read(path)
+                        .with_context(|| format!("could not read image {}", path.display()))?;
                     return crate::tiff::read(&bytes)
                         .with_context(|| format!("could not read image {} [{e}]", path.display()));
                 }

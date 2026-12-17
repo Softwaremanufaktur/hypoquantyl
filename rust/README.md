@@ -9,7 +9,8 @@ parts plug into the MATLAB pipeline.
 | Part | MATLAB | Rust |
 |---|---|---|
 | Tracking midline points between frames | `trackingWholeCurve.m` and what it calls | **done** (`src/tracking.rs`) |
-| Velocity and REGR from tracked points | `trackingProcessor.m`, `combineTracking.m`, `averageTracking.m` | next |
+| Velocity and REGR from tracked points | `trackingProcessor.m` [with `fitFLF.m`, `flf.m`] | **done** (`src/kinematics.rs`) |
+| Averaging over seedlings, units | `averageTracking.m`, `getConversionFunctions.m` | done in Rust (`average`, `Units`); MATLAB still uses its own until the whole pipeline runs in Rust |
 | Segmentation | `segmentFullHypocotyl.m` and models in `HQ.mat` | later |
 | Remapping, reading experiments, saving results | `HypoQuantyl.m` | later |
 
@@ -24,6 +25,14 @@ its documented default algorithm, but small differences (how MATLAB scales its
 search steps, rounding) can make it end at a slightly different point within
 the tolerances. Everything else (image sampling, midline curves, `fminbnd`)
 follows the MATLAB code step by step.
+
+The velocity fit differs in method, not in aim: MATLAB fits the growth curve
+with `patternsearch` and an augmented Lagrangian for the apex constraint; Rust
+uses a short pattern search followed by Levenberg-Marquardt, which is much
+faster (about 0.1 s per window instead of seconds). Both look for the same
+best fit, so profiles should agree where MATLAB's search converged. Smoothing,
+outlier filling (`fillmissing` spline), `fspecial('disk')` and cubic
+resampling follow MATLAB.
 
 Before relying on it, compare a run with `rust = 0` and one with `rust = 1` on
 the same data (see below).
@@ -45,7 +54,8 @@ the same data (see below).
 3. **Switch tracking to Rust**: in `hypoquantyl_parameters_script.m`, set
    `rust = 1;` and run HypoQuantyl as usual.
 
-Tracking then runs in the compiled tool, using all CPU cores. It needs neither
+Tracking and the velocity/REGR step then run in the compiled tool, using all
+CPU cores. It needs neither
 the Parallel Computing Toolbox nor the Global Optimization Toolbox, and each
 extra core costs almost no memory (threads share it, unlike MATLAB workers).
 
