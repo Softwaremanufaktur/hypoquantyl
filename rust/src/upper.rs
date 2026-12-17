@@ -502,7 +502,7 @@ impl UpperModels {
                 z = curve2framebundle(&xy);
             }
             let ptch = sample_core_patches(&pimg, &z, &self.shapes);
-            if ptch.cols != pp.mean.len() {
+            if ptch.cols != pp.mean.len() || pp.eig.rows != pp.mean.len() {
                 bail!(
                     "patches have {} values but the PCA of iteration {} expects {}",
                     ptch.cols,
@@ -512,12 +512,9 @@ impl UpperModels {
             }
             let mut d = Vec::with_capacity(z.len());
             let mut prj = Vec::with_capacity(z.len());
-            let mut row = vec![0.0; ptch.cols];
+            let scr = pp.scores_rows(&ptch, pp.eig.cols);
             for e in 0..ptch.rows {
-                for (j, r) in row.iter_mut().enumerate() {
-                    *r = ptch.get(e, j);
-                }
-                let s = pp.scores(&row, pp.eig.cols);
+                let s: Vec<f64> = (0..scr.cols).map(|j| scr.get(e, j)).collect();
                 let o = net.predict(&s)?;
                 if trace.is_some() {
                     prj.push(s);

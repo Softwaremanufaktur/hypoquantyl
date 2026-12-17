@@ -108,6 +108,12 @@ fn out_size(n: usize, pad: usize, k: usize, s: usize) -> Result<usize> {
 /// each filter weight adds a shifted copy of a whole input column to the
 /// output column [contiguous, so it vectorizes]. Output channels run in
 /// parallel. Sums are kept in f64.
+/// Stride 1, no dilation. On the padded grid [ph rows], output pixel p =
+/// y + ph x reads input p + i + ph j for tap (i, j), so for one filter
+/// column j and channel c the taps i = 0..fh are a matrix with unit row and
+/// column strides: no unrolled copy of the input is needed. Output rows y >=
+/// oh are computed on the way and dropped. Single precision, like MATLAB's
+/// predict.
 fn conv_fast(
     t: &Tensor,
     wsize: [usize; 4],
@@ -120,44 +126,129 @@ fn conv_fast(
     use rayon::prelude::*;
     let [fh, fw, cin, cout] = wsize;
     let (ph, pw) = (t.h + padding[0] + padding[1], t.w + padding[2] + padding[3]);
-    let mut pin = vec![0f64; ph * pw * cin];
+    let plane = ph * pw;
+    // fh spare values at the end: rows y >= oh of the last column read past
+    // the last plane
+    let mut pin = vec![0f32; plane * cin + fh];
     for c in 0..cin {
         for x in 0..t.w {
-            let dst = padding[0] + ph * (x + padding[2] + pw * c);
-            for y in 0..t.h {
-                pin[dst + y] = t.at(y, x, c) as f64;
-            }
+            let dst = padding[0] + ph * (x + padding[2]) + plane * c;
+            let src = t.h * (x + t.w * c);
+            pin[dst..dst + t.h].copy_from_slice(&t.data[src..src + t.h]);
         }
     }
-    let chans: Vec<Vec<f32>> = (0..cout)
-        .into_par_iter()
-        .map(|k| {
-            let mut acc = vec![bias[k] as f64; oh * ow];
+    // Stripes of output columns, about 4096 grid rows each
+    let cols = (4096 / ph).clamp(1, ow);
+    let stripes: Vec<(usize, usize)> = (0..ow)
+        .step_by(cols)
+        .map(|x0| (x0, (x0 + cols).min(ow)))
+        .collect();
+    let kk = fh * fw * cin;
+    let parts: Vec<Vec<f32>> = stripes
+        .par_iter()
+        .map(|&(x0, x1)| {
+            let m = ph * (x1 - x0);
+            let mut out = vec![0f32; m * cout];
+            for k in 0..cout {
+                out[m * k..m * (k + 1)].fill(bias[k]);
+            }
             for c in 0..cin {
                 for j in 0..fw {
-                    for i in 0..fh {
-                        let w = weights[i + fh * (j + fw * (c + cin * k))] as f64;
-                        if w == 0.0 {
-                            continue;
-                        }
-                        for ox in 0..ow {
-                            let src = &pin[i + ph * (ox + j + pw * c)..][..oh];
-                            let dst = &mut acc[oh * ox..][..oh];
-                            for (d, s) in dst.iter_mut().zip(src) {
-                                *d += w * s;
-                            }
-                        }
+                    let a0 = ph * (x0 + j) + plane * c;
+                    let w0 = fh * (j + fw * c);
+                    debug_assert!(a0 + (m - 1) + (fh - 1) < pin.len());
+                    // out [m x cout] += A [m x fh] * W(:, j, c, :) [fh x cout]
+                    // SAFETY: the largest index read, a0 + m - 1 + fh - 1, is
+                    // inside pin [fh spare values]; weights hold fh fw cin
+                    // cout values [checked by the caller]
+                    unsafe {
+                        matrixmultiply::sgemm(
+                            m,
+                            fh,
+                            cout,
+                            1.0,
+                            pin.as_ptr().add(a0),
+                            1,
+                            1,
+                            weights.as_ptr().add(w0),
+                            1,
+                            kk as isize,
+                            1.0,
+                            out.as_mut_ptr(),
+                            1,
+                            m as isize,
+                        );
                     }
                 }
             }
-            acc.into_iter().map(|v| v as f32).collect()
+            out
         })
         .collect();
+    let npix = oh * ow;
+    let mut data = vec![0f32; npix * cout];
+    for (&(x0, x1), out) in stripes.iter().zip(&parts) {
+        let m = ph * (x1 - x0);
+        for k in 0..cout {
+            for x in x0..x1 {
+                let src = m * k + ph * (x - x0);
+                let dst = npix * k + oh * x;
+                data[dst..dst + oh].copy_from_slice(&out[src..src + oh]);
+            }
+        }
+    }
     Tensor {
         h: oh,
         w: ow,
         c: cout,
-        data: chans.concat(),
+        data,
+    }
+}
+
+/// Any stride and dilation, one output value at a time [f64 sums].
+#[allow(clippy::too_many_arguments)]
+fn conv_direct(
+    t: &Tensor,
+    wsize: [usize; 4],
+    weights: &[f32],
+    bias: &[f32],
+    stride: [usize; 2],
+    dilation: [usize; 2],
+    padding: [usize; 4],
+    oh: usize,
+    ow: usize,
+) -> Tensor {
+    let [fh, fw, cin, cout] = wsize;
+    let mut out = vec![0f32; oh * ow * cout];
+    for k in 0..cout {
+        for ox in 0..ow {
+            for oy in 0..oh {
+                let mut s = bias[k] as f64;
+                for c in 0..cin {
+                    for j in 0..fw {
+                        let x = (ox * stride[1] + j * dilation[1]) as isize - padding[2] as isize;
+                        if x < 0 || x >= t.w as isize {
+                            continue;
+                        }
+                        for i in 0..fh {
+                            let y =
+                                (oy * stride[0] + i * dilation[0]) as isize - padding[0] as isize;
+                            if y < 0 || y >= t.h as isize {
+                                continue;
+                            }
+                            let wv = weights[i + fh * (j + fw * (c + cin * k))];
+                            s += wv as f64 * t.at(y as usize, x as usize, c) as f64;
+                        }
+                    }
+                }
+                out[oy + oh * (ox + ow * k)] = s as f32;
+            }
+        }
+    }
+    Tensor {
+        h: oh,
+        w: ow,
+        c: cout,
+        data: out,
     }
 }
 
@@ -218,42 +309,20 @@ fn apply(l: &Layer, t: Tensor) -> Result<Tensor> {
             let (eh, ew) = ((fh - 1) * dilation[0] + 1, (fw - 1) * dilation[1] + 1);
             let oh = out_size(t.h, padding[0] + padding[1], eh, stride[0])?;
             let ow = out_size(t.w, padding[2] + padding[3], ew, stride[1])?;
+            if weights.len() != fh * fw * cin * cout || bias.len() != cout {
+                bail!(
+                    "convolution has {} weights and {} biases, expected {} and {cout}",
+                    weights.len(),
+                    bias.len(),
+                    fh * fw * cin * cout
+                );
+            }
             if *stride == [1, 1] && *dilation == [1, 1] {
                 return Ok(conv_fast(&t, *wsize, weights, bias, *padding, oh, ow));
             }
-            let mut out = vec![0f32; oh * ow * cout];
-            for k in 0..cout {
-                for ox in 0..ow {
-                    for oy in 0..oh {
-                        let mut s = bias[k] as f64;
-                        for c in 0..cin {
-                            for j in 0..fw {
-                                let x = (ox * stride[1] + j * dilation[1]) as isize
-                                    - padding[2] as isize;
-                                if x < 0 || x >= t.w as isize {
-                                    continue;
-                                }
-                                for i in 0..fh {
-                                    let y = (oy * stride[0] + i * dilation[0]) as isize
-                                        - padding[0] as isize;
-                                    if y < 0 || y >= t.h as isize {
-                                        continue;
-                                    }
-                                    let wv = weights[i + fh * (j + fw * (c + cin * k))];
-                                    s += wv as f64 * t.at(y as usize, x as usize, c) as f64;
-                                }
-                            }
-                        }
-                        out[oy + oh * (ox + ow * k)] = s as f32;
-                    }
-                }
-            }
-            Tensor {
-                h: oh,
-                w: ow,
-                c: cout,
-                data: out,
-            }
+            conv_direct(
+                &t, *wsize, weights, bias, *stride, *dilation, *padding, oh, ow,
+            )
         }
         Layer::BatchNorm {
             mean,
@@ -524,6 +593,46 @@ impl Fitnet {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn fast_convolution_matches_the_direct_one() {
+        // Pseudo-random values, uneven padding, several channels
+        let mut r = 12345u64;
+        let mut rnd = move || {
+            r = r
+                .wrapping_mul(6364136223846793005)
+                .wrapping_add(1442695040888963407);
+            ((r >> 33) as f32 / (1u64 << 31) as f32) - 0.5
+        };
+        let t = Tensor {
+            h: 23,
+            w: 17,
+            c: 3,
+            data: (0..23 * 17 * 3).map(|_| rnd()).collect(),
+        };
+        for (wsize, padding) in [
+            ([5, 4, 3, 7], [2, 1, 3, 0]),
+            ([7, 7, 3, 2], [3, 3, 3, 3]),
+            ([1, 1, 3, 4], [0, 0, 0, 0]),
+            ([23, 2, 3, 1], [0, 0, 1, 0]),
+        ] {
+            let [fh, fw, cin, cout] = wsize;
+            let w: Vec<f32> = (0..fh * fw * cin * cout).map(|_| rnd()).collect();
+            let b: Vec<f32> = (0..cout).map(|_| rnd()).collect();
+            let oh = out_size(t.h, padding[0] + padding[1], fh, 1).unwrap();
+            let ow = out_size(t.w, padding[2] + padding[3], fw, 1).unwrap();
+            let f = conv_fast(&t, wsize, &w, &b, padding, oh, ow);
+            let d = conv_direct(&t, wsize, &w, &b, [1, 1], [1, 1], padding, oh, ow);
+            assert_eq!((f.h, f.w, f.c), (d.h, d.w, d.c));
+            let err = f
+                .data
+                .iter()
+                .zip(&d.data)
+                .map(|(a, b)| (a - b).abs())
+                .fold(0f32, f32::max);
+            assert!(err < 1e-5, "{wsize:?}: {err}");
+        }
+    }
 
     #[test]
     fn conv_same_padding_is_correlation() {
