@@ -12,6 +12,7 @@
 pub mod contour;
 pub mod curve;
 pub mod domain;
+pub mod flipfix;
 pub mod grid;
 pub mod image;
 pub mod io;
@@ -25,6 +26,7 @@ pub mod morph;
 pub mod nets;
 pub mod optim;
 pub mod prep;
+pub mod remap;
 pub mod segment;
 pub mod tiff;
 pub mod tracking;
