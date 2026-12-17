@@ -17,6 +17,7 @@ pub mod io;
 pub mod kinematics;
 pub mod matlab;
 pub mod matrix;
+pub mod midline;
 pub mod optim;
 pub mod tiff;
 pub mod tracking;
