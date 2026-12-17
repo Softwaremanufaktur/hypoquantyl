@@ -105,3 +105,36 @@ mod colon_tests {
         assert!((v[30] - 0.5).abs() < 1e-15);
     }
 }
+
+/// Read a count from JSON written by MATLAB: `jsonencode` writes every
+/// number as a double, and large ones as e.g. `1010025.0`.
+pub fn de_count<'de, D: serde::Deserializer<'de>>(d: D) -> Result<usize, D::Error> {
+    use serde::de::Error;
+    let v = <f64 as serde::Deserialize>::deserialize(d)?;
+    if v >= 0.0 && v.fract() == 0.0 && v <= usize::MAX as f64 {
+        Ok(v as usize)
+    } else {
+        Err(D::Error::custom(format!(
+            "expected a whole number, found {v}"
+        )))
+    }
+}
+
+#[cfg(test)]
+mod de_count_tests {
+    #[derive(serde::Deserialize)]
+    struct S {
+        #[serde(deserialize_with = "super::de_count")]
+        n: usize,
+    }
+
+    #[test]
+    fn reads_whole_numbers_written_as_doubles() {
+        for (txt, n) in [("1010025.0", 1010025), ("12", 12), ("1.5e6", 1500000)] {
+            let s: S = serde_json::from_str(&format!("{{\"n\": {txt}}}")).unwrap();
+            assert_eq!(s.n, n);
+        }
+        assert!(serde_json::from_str::<S>("{\"n\": 2.5}").is_err());
+        assert!(serde_json::from_str::<S>("{\"n\": -1}").is_err());
+    }
+}
