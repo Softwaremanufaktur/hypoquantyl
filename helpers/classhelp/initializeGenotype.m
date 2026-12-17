@@ -11,7 +11,7 @@ function genotype = initializeGenotype(varargin)
 % Input:
 %   gName: name for Genotype object
 %   Ein: parent Experiment object
-%   image_extension: file type to analyze
+%   image_extension: file type to analyze [or a cell of extensions]
 %   sort_method: attribute to sort image by (date, name, etc)
 %
 % Output:
@@ -30,8 +30,10 @@ genotype.ExperimentName = ex.ExperimentName;
 genotype.ExperimentPath = ex.ExperimentPath;
 
 %% Create image data store from path to images
+% hqReadFrame turns colour frames [e.g. JPGs] into grayscale
 Imgs = imageDatastore([ex.ExperimentPath , filesep,  gName], ...
-    'IncludeSubfolders', add_sub_dirs, 'FileExtensions', image_extension);
+    'IncludeSubfolders', add_sub_dirs, 'FileExtensions', image_extension, ...
+    'ReadFcn', @hqReadFrame);
 genotype.storeImages(Imgs);
 
 % Set Segmentation Defaults

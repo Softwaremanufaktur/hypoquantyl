@@ -1,4 +1,4 @@
-function ex = imagePreprocessor(edir, eset, mth, sav, toExclude, vrb, fidxs, vmth, opts, odir)
+function ex = imagePreprocessor(edir, eset, mth, sav, toExclude, vrb, fidxs, vmth, opts, odir, gnms, gexts)
 %% imagePreprocessor: preprocessor for images to pipe into HypoQuantyl
 %
 % Usage:
@@ -15,6 +15,9 @@ function ex = imagePreprocessor(edir, eset, mth, sav, toExclude, vrb, fidxs, vmt
 %   fidxs: show number of example hypocotyl images (default 0)
 %   vmth: visualization  method (default 'Hypocotyls')
 %   opts: various options (default [])
+%   odir: folder to save into (default [])
+%   gnms: genotype folders to use (default []: every folder in edir/eset)
+%   gexts: per genotype, extensions of its frames (default []: .TIF)
 %
 % Output:
 %   ex: full Experiment after image processing
@@ -27,6 +30,8 @@ if nargin < 7;  fidxs     = 0;            end
 if nargin < 8;  vmth      = 'Hypocotyls'; end
 if nargin < 9;  opts      = [];           end
 if nargin < 10; odir      = [];           end
+if nargin < 11; gnms      = [];           end
+if nargin < 12; gexts     = [];           end
 
 %% Create Experiment and add Genotypes
 % Genotypes are sub-directories from Experiment path
@@ -34,7 +39,7 @@ tExp = tic;
 epth = pprintf(sprintf('%s%s%s', edir, filesep, eset));
 ex   = Experiment('ExperimentPath', epth);
 if ~isempty(opts); ex.setProperty(opts{1}, opts{2}); end
-ex.AddGenotypes;
+ex.AddGenotypes(gexts, gnms);
 fprintf('Added %d genotypes to Experiment %s\n%.02f sec\n', ...
     ex.NumberOfGenotypes, ex.ExperimentName, toc(tExp));
 
