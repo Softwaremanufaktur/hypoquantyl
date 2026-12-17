@@ -6,8 +6,7 @@
 //! `stitchContour` and `getSegment.m`.
 
 use crate::lower::interpolate_outline;
-use crate::matrix::Mat;
-use crate::prep::imcrop;
+use crate::prep::imcrop_size;
 use anyhow::{bail, Result};
 
 /// Points per remapped midline [`msz`, getDomainInputs_remote's default]
@@ -32,23 +31,21 @@ pub fn get_segment<'a>(c: &'a [[f64; 2]], k: usize, slens: &[usize]) -> Result<&
 }
 
 /// `thumb2full_remote(himg, simg, cntr, mline, sbox, gbox, 0)`: scale points
-/// on a resized crop [himg_rows x himg_cols] to the crop of the seedling
-/// image `simg` by `sbox`, then move them onto the frame.
+/// on a resized crop [himg_rows x himg_cols] to the crop by `sbox` of the
+/// seedling image [`ssize`: its rows and columns], then move them onto the
+/// frame.
 pub fn thumb_to_full(
     pts: &[[f64; 2]],
     himg: (usize, usize),
-    simg: &Mat,
+    ssize: (usize, usize),
     sbox: [f64; 4],
     gbox: [f64; 4],
 ) -> Result<Vec<[f64; 2]>> {
-    let scrp = imcrop(simg, sbox);
-    if scrp.rows == 0 || himg.0 == 0 || himg.1 == 0 {
+    let (cr, cc) = imcrop_size(ssize, sbox);
+    if cr == 0 || himg.0 == 0 || himg.1 == 0 {
         bail!("empty crop {:?} of the seedling image", sbox);
     }
-    let (sr, sc) = (
-        scrp.rows as f64 / himg.0 as f64,
-        scrp.cols as f64 / himg.1 as f64,
-    );
+    let (sr, sc) = (cr as f64 / himg.0 as f64, cc as f64 / himg.1 as f64);
     let (ox, oy) = (gbox[0] + sbox[0], gbox[1] + sbox[1]);
     Ok(pts
         .iter()
@@ -90,12 +87,13 @@ pub struct Remapped {
     pub contour: Vec<[f64; 2]>,
 }
 
-/// `getDomainInputs_remote` for a segmented frame. `usize_` and `lsize` are
+/// `getDomainInputs_remote` for a segmented frame. `ssize` is the size of
+/// the seedling image [rows , cols]; `usize_` and `lsize` are
 /// the sizes of the upper image and lower mask that were segmented; the
 /// lower half may be missing.
 #[allow(clippy::too_many_arguments)]
 pub fn remap(
-    simg: &Mat,
+    ssize: (usize, usize),
     usize_: (usize, usize),
     lsize: (usize, usize),
     gbox: [f64; 4],
@@ -106,12 +104,12 @@ pub fn remap(
     slens: &[usize],
     npts: usize,
 ) -> Result<Remapped> {
-    let gcupp = thumb_to_full(upper.0, usize_, simg, ubox, gbox)?;
-    let gmupp = thumb_to_full(upper.1, usize_, simg, ubox, gbox)?;
+    let gcupp = thumb_to_full(upper.0, usize_, ssize, ubox, gbox)?;
+    let gmupp = thumb_to_full(upper.1, usize_, ssize, ubox, gbox)?;
     match lower {
         Some((lc, lm)) if !lm.is_empty() => {
-            let gclow = thumb_to_full(lc, lsize, simg, lbox, gbox)?;
-            let gmlow = thumb_to_full(lm, lsize, simg, lbox, gbox)?;
+            let gclow = thumb_to_full(lc, lsize, ssize, lbox, gbox)?;
+            let gmlow = thumb_to_full(lm, lsize, ssize, lbox, gbox)?;
             let mut mid = gmlow;
             mid.extend_from_slice(&gmupp);
             Ok(Remapped {

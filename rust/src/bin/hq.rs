@@ -10,6 +10,13 @@ const USAGE: &str = "\
 HypoQuantyl in Rust [work in progress]
 
 Usage:
+  hq run <settings.toml> [--threads N]
+      The whole analysis without MATLAB: find the seedlings in the frames,
+      segment, track, and average velocity and REGR. Writes a plot, CSV
+      tables and results.json/.bin for each genotype [see the settings].
+  hq init [settings.toml]
+      Write a settings file with every setting and its default
+      [default name: hq.toml].
   hq track <job.json> <result.json> [--threads N]
       Track midline points through all frames of each seedling in the job.
       --threads N   use N threads [default: all cores]
@@ -29,6 +36,8 @@ fn main() {
 fn run() -> Result<()> {
     let args: Vec<String> = std::env::args().skip(1).collect();
     match args.first().map(String::as_str) {
+        Some("run") => run_all(&args[1..]),
+        Some("init") => init(&args[1..]),
         Some("track") => track(&args[1..]),
         Some("segment") => segment(&args[1..]),
         Some("--version") | Some("-V") => {
@@ -41,6 +50,120 @@ fn run() -> Result<()> {
         }
         Some(other) => bail!("unknown command '{other}'\n\n{USAGE}"),
     }
+}
+
+fn init(args: &[String]) -> Result<()> {
+    let path = PathBuf::from(args.first().map_or("hq.toml", String::as_str));
+    if path.exists() {
+        bail!("{} exists already: not overwritten", path.display());
+    }
+    std::fs::write(&path, hypoquantyl::config::TEMPLATE)
+        .with_context(|| format!("could not write {}", path.display()))?;
+    println!(
+        "Wrote {}: set data.images to your image folder, then run
+  hq run {}",
+        path.display(),
+        path.display()
+    );
+    Ok(())
+}
+
+fn run_all(args: &[String]) -> Result<()> {
+    use hypoquantyl::config::Config;
+    use hypoquantyl::pipeline::{find_genotypes, image_folder, Pipeline, Steps};
+    let tall = Instant::now();
+    let mut files = Vec::new();
+    let mut threads = 0usize;
+    let mut it = args.iter();
+    while let Some(a) = it.next() {
+        match a.as_str() {
+            "--threads" => {
+                let v = it.next().context("--threads needs a number")?;
+                threads = v
+                    .parse()
+                    .with_context(|| format!("'{v}' is not a number of threads"))?;
+            }
+            _ if a.starts_with("--") => bail!("unknown option '{a}'"),
+            _ => files.push(PathBuf::from(a)),
+        }
+    }
+    let [cfg_path] = files.as_slice() else {
+        bail!("run needs one settings file [hq init writes one]\n\n{USAGE}")
+    };
+    if threads > 0 {
+        rayon::ThreadPoolBuilder::new()
+            .num_threads(threads)
+            .build_global()?;
+    }
+    let sep = "=".repeat(78);
+    let mut steps = Steps::default();
+
+    let t = Instant::now();
+    let cfg = Config::load(cfg_path)?;
+    let dir = image_folder(&cfg)?;
+    let gens = find_genotypes(&dir, &cfg.data.extension)?;
+    println!("{sep}\nHypoQuantyl [hq {}]", env!("CARGO_PKG_VERSION"));
+    println!("Settings: {}", cfg_path.display());
+    println!("Images:   {}", dir.display());
+    println!("Output:   {}", cfg.data.output.display());
+    println!(
+        "Genotypes: {} | {} threads",
+        gens.iter()
+            .map(|g| format!("{} [{} frames]", g.name, g.frames.len()))
+            .collect::<Vec<_>>()
+            .join(", "),
+        rayon::current_num_threads()
+    );
+    steps.add("Parameters", t);
+
+    let t = Instant::now();
+    let log = |l: &str| println!("{l}");
+    let pipe = Pipeline::new(&cfg, &log)?;
+    steps.add("Loading models", t);
+    println!("{sep}");
+
+    let mut nfail = 0;
+    for g in &gens {
+        let r = pipe.run_genotype(g, &mut steps);
+        let t = Instant::now();
+        let out = hypoquantyl::output::write_genotype(&cfg, &r, &steps);
+        steps.add("Writing results", t);
+        match (&r.error, out) {
+            (_, Err(e)) => {
+                nfail += 1;
+                eprintln!("| {} | could not write the results: {e:#}", g.name);
+            }
+            (Some(e), Ok(d)) => {
+                nfail += 1;
+                eprintln!(
+                    "| {} | stopped: {e}\n| {} | what there is went to {}",
+                    g.name,
+                    g.name,
+                    d.display()
+                );
+            }
+            (None, Ok(d)) => println!(
+                "| {} | averaged seedling(s) {:?} -> {}",
+                g.name,
+                r.averaged,
+                d.display()
+            ),
+        }
+    }
+
+    let total = tall.elapsed().as_secs_f64();
+    println!("{sep}\nRun time");
+    for (n, s) in &steps.0 {
+        println!("  {n:<28} {s:>8.1} s");
+    }
+    println!("  {:<28} {:>8.1} s\n{sep}", "Total", total);
+    if nfail > 0 {
+        bail!(
+            "{nfail} of {} genotype(s) did not finish [see above]",
+            gens.len()
+        );
+    }
+    Ok(())
 }
 
 /// Job file, result file and --threads [which sets up the thread pool].

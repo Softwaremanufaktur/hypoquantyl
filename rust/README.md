@@ -13,7 +13,9 @@ parts plug into the MATLAB pipeline.
 | Averaging over seedlings, units | `averageTracking.m`, `getConversionFunctions.m` | done in Rust (`average`, `Units`); MATLAB still uses its own until the whole pipeline runs in Rust |
 | Segmentation, lower hypocotyl | `segmentLowerHypocotyl.m` [`mask2clipped.m`] | **done** (`src/lower.rs`), matches MATLAB on real data within 1e-13 px |
 | Segmentation, upper hypocotyl | `segmentUpperHypocotyl.m` and the models in `HQ.mat` | **done** (`src/upper.rs`, `src/nets.rs`); only `nopts = 0` [no optimizer]. Matches MATLAB on real data: whole segmentation within 5e-5 px [single-precision networks], everything after the networks within 1e-11 px |
-| Remapping, reading experiments, saving results | `HypoQuantyl.m` | later |
+| Finding seedlings, cropping | `imagePreprocessor`, `Experiment`/`Genotype`/`Seedling`/`Hypocotyl` classes | **done** (`src/prep.rs`); boxes, crops and masks match MATLAB exactly on the reference frames |
+| Flip fix, remapping onto the frame | `HypoQuantyl.m`, `flipSegmentation.m`, `getDomainInputs_remote.m` | **done** (`src/flipfix.rs`, `src/remap.rs`); remapping within 4e-13 px |
+| The whole pipeline without MATLAB | `HypoQuantyl.m`, `show_results.m` | **done**: `hq run` (`src/pipeline.rs`, `src/output.rs`, `src/plot.rs`) |
 
 Tracking was done first because it takes most of the run time, and it does
 not need the trained models from `HQ.mat`.
@@ -95,9 +97,65 @@ To undo: set `rustseg = 0;`; delete `rust/export` to remove the export.
 3. Open both tracking result files with `show_results.m` and compare the
    velocity and REGR plots.
 
-## Command line
+## Without MATLAB: `hq run`
 
-The tool can also run on its own:
+`hq run` does all of HypoQuantyl.m and show_results.m on its own: it finds
+the seedlings in the frames, segments them, tracks the midlines, fits the
+growth curves and averages velocity and REGR. It only needs the models
+export in `rust/export` [`models.json` and `models.bin`, already in the
+repository].
+
+```bash
+cd rust
+cargo build --release
+private/target/release/hq init hq.toml
+```
+
+`hq init` writes a settings file with every setting and its default [the
+values of `hypoquantyl_parameters_script.m`; the same file is
+`hq.example.toml`]. Set the image folder in it:
+
+```toml
+[data]
+images = "/Users/me/sampledata/images/single/dark/cry1"
+```
+
+`images` is a folder of genotype folders that hold the frames [`*.TIF`], or
+one genotype folder. Instead, `path_to_data` and `tset` pick the folder the
+way HypoQuantyl.m does. Then:
+
+```bash
+private/target/release/hq run hq.toml
+```
+
+For each genotype, `hq_output/<genotype>/` [next to the settings file] gets:
+
+| File | What |
+|---|---|
+| `velocity_regr.png` | the velocity and REGR maps of show_results.m |
+| `velocity.csv`, `regr.csv` | the average maps in mm / h and % / h: a row per distance from the apex [first column, mm], a column per hour [first row] |
+| `velocity_sem.csv`, `regr_sem.csv` | their standard errors |
+| `lengths.csv` | midline length of each seedling in each frame [mm] |
+| `results.json` + `results.bin` | everything else: boxes, midlines and contours on the frames, flip directions, tracked points, fits, the maps of each seedling |
+
+In MATLAB, `readmatrix('velocity.csv')` reads a table, and
+`R = hqReadResults('hq_output/<genotype>')` [`helpers/filesort`] reads
+`results.json` with all arrays in place, e.g. `R.stats.velocity` or
+`R.seedlings(1).midlines(:,:,5)`.
+
+Unlike HypoQuantyl.m, each genotype folder is analysed and averaged on its
+own [HypoQuantyl.m tracks the first genotype only]. `exclude = [5]` under
+`[data]` leaves seedling 5 out of the average [`iex`]. The plot's length axis
+shows the real length the maps cover; show_results.m labels it 0 to 2 mm
+whatever it is.
+
+Not ported: the segmentation optimizer [`nopts > 0`] and the score that
+MATLAB recomputes for flip-fixed frames [the frame keeps the score of its
+prediction; the score is only reported, never used].
+
+## The other commands
+
+The tool can also run parts of the pipeline for MATLAB:
 
 ```bash
 cd rust
