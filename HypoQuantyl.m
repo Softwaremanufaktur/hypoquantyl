@@ -1,7 +1,10 @@
 function HQ = HypoQuantyl
 %%
 % Read through and load parameters script
-ti = tic;
+ti    = tic;
+tall  = tic;                      % whole run, summarized at the end
+steps = cell(0, 2);               % {step name , start time [s]}
+steps = markStep(steps, 'Parameters', tall);
 fprintf('\n%s\nReading through hypoquantyl_parameters_script...\n%s\n', sprA, sprB);
 run('hypoquantyl_parameters_script.m');
 if ~exist('rust', 'var'); rust = 0; end % older parameter scripts: track in MATLAB
@@ -38,6 +41,7 @@ fprintf('%s\nDONE! Loaded %d parameters [%.03f sec]\n%s\n', ...
 %%%%%%%%%%%%%%%%%%%%%%%%%%%%%%% Prepare Models %%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
 %%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
 %% Load learning models
+steps = markStep(steps, 'Loading models', tall);
 hqinn = pprintf(sprintf('%s%s%s', path_to_data, filesep, hqnm));
 hqmod = load(hqinn);
 hqmod = hqmod.HQ;
@@ -54,6 +58,7 @@ end
 %%%%%%%%%%%%%%%%%%%%%%%%%% Image Pre-Processing %%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
 %%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
 %% Detect seedlings and prepare hypocotyl images
+steps = markStep(steps, 'Preprocessing', tall);
 path_to_conditions = cinn.folder;
 path_to_genotypes  = ginn.folder;
 
@@ -76,6 +81,7 @@ end
 %%%%%%%%%%%%%%%%%%%%%%%%%%%%%%% Segmentation %%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
 %%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
 %% Segmentation on upper and lower hypocotyl regions
+steps = markStep(steps, sprintf('Segmentation [%s]', engine(rustseg)), tall);
 GSEGS = hypocotylSegmenter(gens, edate, vrb, path2subs, keepBoth, ...
     Nb, Nz, pz, Nd, pdp, pdx, pdy, pdw, pm, ...
     bpredict, zpredict, cpredict, sopt, mline, mscore, msample, ...
@@ -153,6 +159,7 @@ end
 
 % ---------------------------------------------------------------------------- %
 %% Combine upper and lower regions, rescale coordinates
+steps = markStep(steps, 'Remapping', tall);
 [gmids , gcntr] = deal(cell(ngens, 1));
 nstc = 'init';
 for gi = 1 : numel(GSEGS)
@@ -228,6 +235,7 @@ end
 %%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%% Tracking %%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
 %%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
 %% Prep images and midlines
+steps = markStep(steps, sprintf('Tracking, velocity, REGR [%s]', engine(rust)), tall);
 gidxs = arrayfun(@(x) x.info.GenotypeIndex, GMAPS{1}(1,:));
 sidxs = arrayfun(@(x) x.info.SeedlingIndex, GMAPS{1}(1,:));
 enms  = arrayfun(@(x) ex.ExperimentName, sidxs, 'UniformOutput', 0);
@@ -324,6 +332,7 @@ end
 %%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%% Analysis %%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
 %%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
 %% Store results into .csv files
+steps = markStep(steps, 'Collecting results', tall);
 % This is currently done separately in [tests/hypoquantyl_testing_script.m]
 
 % ---------------------------- Save Analysis --------------------------------- %
@@ -342,4 +351,38 @@ HQ    = struct('inputs', hqinn, 'models', hqmod, ...
     'preprocessing', ex, 'segmentation', GSEGS, 'remapping', GMAPS, ...
     'tracking', TRACK);
 
+printTimes(steps, tall);
+end
+
+function steps = markStep(steps, name, tall)
+%% markStep: note when a step starts
+steps(end+1,:) = {name , toc(tall)};
+end
+
+function s = engine(useRust)
+%% engine: which implementation runs a step
+if useRust; s = 'Rust'; else; s = 'MATLAB'; end
+end
+
+function printTimes(steps, tall)
+%% printTimes: time of each step and of the whole run
+ttot = toc(tall);
+ends = [cell2mat(steps(2:end,2)) ; ttot];
+fprintf('\n%s\nRun time\n%s\n', sprA, sprB);
+for i = 1 : size(steps,1)
+    dt = ends(i) - steps{i,2};
+    fprintf('  %-38s %10s  %5.1f%%\n', steps{i,1}, fmtTime(dt), 100 * dt / max(ttot, eps));
+end
+fprintf('%s\n  %-38s %10s\n%s\n\n', sprB, 'Total', fmtTime(ttot), sprA);
+end
+
+function s = fmtTime(t)
+%% fmtTime: seconds as s, min:s or h:min:s
+if t < 60
+    s = sprintf('%.1f s', t);
+elseif t < 3600
+    s = sprintf('%d:%04.1f min', floor(t / 60), mod(t, 60));
+else
+    s = sprintf('%d:%02d:%02.0f h', floor(t / 3600), floor(mod(t, 3600) / 60), mod(t, 60));
+end
 end
