@@ -44,6 +44,10 @@ nopts     = 0;        % Iterations for optimizer
 flp       = [];       % Image flip ([] detects direction)
 keepBoth  = 1;        % Store flipped segmentation result (fix flipping issues)
 path2subs = 2;        % Keeps as Network object (run locally, no parallel)
+rustseg   = 0;        % Segment with the Rust tool [1] instead of MATLAB [0].
+                      % Needs nopts = 0, build_rust.m and, once,
+                      % export_for_rust.m [see rust/README.md]. Not yet
+                      % checked against MATLAB on real data.
 
 % Segmentation on Lower Region Parameters
 dsz  = 5;   % Mask smoothing disk radius

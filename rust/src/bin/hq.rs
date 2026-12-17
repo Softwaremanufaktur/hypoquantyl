@@ -2,6 +2,7 @@
 
 use anyhow::{bail, Context, Result};
 use hypoquantyl::io::{read_job, run_job};
+use hypoquantyl::segment::{read_segment_job, run_segment_job};
 use std::path::PathBuf;
 use std::time::Instant;
 
@@ -12,6 +13,9 @@ Usage:
   hq track <job.json> <result.json> [--threads N]
       Track midline points through all frames of each seedling in the job.
       --threads N   use N threads [default: all cores]
+  hq segment <job.json> <result.json> [--threads N]
+      Segment the upper and lower hypocotyl of every frame in the job, with
+      the models export_for_rust.m wrote.
   hq --version
 ";
 
@@ -26,6 +30,7 @@ fn run() -> Result<()> {
     let args: Vec<String> = std::env::args().skip(1).collect();
     match args.first().map(String::as_str) {
         Some("track") => track(&args[1..]),
+        Some("segment") => segment(&args[1..]),
         Some("--version") | Some("-V") => {
             println!("hq {}", env!("CARGO_PKG_VERSION"));
             Ok(())
@@ -38,7 +43,8 @@ fn run() -> Result<()> {
     }
 }
 
-fn track(args: &[String]) -> Result<()> {
+/// Job file, result file and --threads [which sets up the thread pool].
+fn files_and_threads(cmd: &str, args: &[String]) -> Result<(PathBuf, PathBuf)> {
     let mut files = Vec::new();
     let mut threads = 0usize;
     let mut it = args.iter();
@@ -55,14 +61,51 @@ fn track(args: &[String]) -> Result<()> {
         }
     }
     let [job_path, out_path] = files.as_slice() else {
-        bail!("track needs a job file and a result file\n\n{USAGE}")
+        bail!("{cmd} needs a job file and a result file\n\n{USAGE}")
     };
-
     if threads > 0 {
         rayon::ThreadPoolBuilder::new()
             .num_threads(threads)
             .build_global()?;
     }
+    Ok((job_path.clone(), out_path.clone()))
+}
+
+fn segment(args: &[String]) -> Result<()> {
+    let (job_path, out_path) = files_and_threads("segment", args)?;
+    let job = read_segment_job(&job_path)?;
+    let t0 = Instant::now();
+    println!(
+        "Segmenting {} frame(s) | {} threads",
+        job.frames.len(),
+        rayon::current_num_threads()
+    );
+    let out = run_segment_job(&job, &|line| println!("{line}"))?;
+    std::fs::write(&out_path, serde_json::to_string(&out)?)
+        .with_context(|| format!("could not write {}", out_path.display()))?;
+    let nup = out
+        .frames
+        .iter()
+        .filter(|f| f.upper.error.is_some())
+        .count();
+    let nlo = out
+        .frames
+        .iter()
+        .filter(|f| f.lower.error.is_some())
+        .count();
+    println!(
+        "Done in {:.1} s [{} upper and {} lower failed] -> {}",
+        t0.elapsed().as_secs_f64(),
+        nup,
+        nlo,
+        out_path.display()
+    );
+    Ok(())
+}
+
+fn track(args: &[String]) -> Result<()> {
+    let (job_path, out_path) = files_and_threads("track", args)?;
+    let (job_path, out_path) = (&job_path, &out_path);
     let job = read_job(job_path)?;
     let t0 = Instant::now();
     println!(

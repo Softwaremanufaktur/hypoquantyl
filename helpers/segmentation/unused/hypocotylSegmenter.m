@@ -1,4 +1,4 @@
-function GSEGS = hypocotylSegmenter(gens, edate, vrb, path2subs, keepBoth, Nb, Nz, pz, Nd, pdp, pdx, pdy, pdw, pm, bpredict, zpredict, cpredict, sopt, mline, mscore, msample, myShps, zoomLvl, mpts, mmth, mparams, stolf, stolx, toFix, bwid, nopts, dsz, smth, npts, slens, mbuf, abuf, scl, href, par, flp, isdl, ihyp)
+function GSEGS = hypocotylSegmenter(gens, edate, vrb, path2subs, keepBoth, Nb, Nz, pz, Nd, pdp, pdx, pdy, pdw, pm, bpredict, zpredict, cpredict, sopt, mline, mscore, msample, myShps, zoomLvl, mpts, mmth, mparams, stolf, stolx, toFix, bwid, nopts, dsz, smth, npts, slens, mbuf, abuf, scl, href, par, flp, isdl, ihyp, rustseg)
 %% hypocotylSegmenter: segmentation pipeline on a full dataset
 % This is a wrapper script for the full segmentation pipeline
 %
@@ -7,16 +7,20 @@ function GSEGS = hypocotylSegmenter(gens, edate, vrb, path2subs, keepBoth, Nb, N
 %     Nb, Nz, pz, Nd, pdp, pdx, pdy, pdw, pm, ...
 %     bpredict, zpredict, cpredict, sopt, mline, mscore, msample, myShps, ...
 %     zoomLvl, mpts, mmth, mparams, stolf, stolx, toFix, bwid, nopts, ...
-%     dsz, smth, npts, slens, mbuf, abuf, scl, href, par, flp, isdl, ihyp);
+%     dsz, smth, npts, slens, mbuf, abuf, scl, href, par, flp, isdl, ihyp, ...
+%     rustseg);
 %
 % Input:
+%   rustseg: segment with the Rust tool [1] instead of MATLAB [0, default].
+%            Needs the model export from export_for_rust.m and nopts = 0.
 %
 %
 % Output:
 %
 %
 
-%% 
+%%
+if nargin < 44; rustseg = 0; end
 ngens = numel(gens);
 GSEGS = cell(ngens, 1);
 
@@ -123,6 +127,33 @@ for gi = 1 : ngens
     fprintf('\n%s | Cropped all frames [%.03f sec]\n', gttl, toc(tc));
 
     % ------------------------------------------------------------------------ %
+    % Or segment every frame of this genotype in one call to the Rust tool
+    if rustseg
+        tr = tic;
+        [ru , rl , rf] = deal({});
+        for ns = asdls
+            for hidx = ihyp : nhyps(ns)
+                ru{end+1,1} = UIMGS{hidx,ns}; %#ok<AGROW>
+                rl{end+1,1} = LMSKS{hidx,ns}; %#ok<AGROW>
+                rf{end+1,1} = struct('GenotypeName', gttl, 'GenotypeIndex', gidx, ...
+                    'SeedlingIndex', sidxs(ns), 'Frame', hidx, 'ns', ns); %#ok<AGROW>
+            end
+        end
+        rf   = cell2mat(rf);
+        hseg = hqSegmentRust(ru, rl, rmfield(rf, 'ns'), 'toFlip', flp, ...
+            'keepBoth', keepBoth, 'nopts', nopts, 'dsz', dsz, 'smth', smth, ...
+            'npts', npts);
+        for i = 1 : numel(hseg)
+            HSEG{rf(i).Frame, rf(i).ns} = hseg{i};
+        end
+        clear ru rl;
+        GSEGS{gidx} = HSEG;
+        fprintf('\n%s\nFINISHED %s GENOTYPE %02d of %02d with Rust [%.03f sec]\n%s\n', ...
+            sprA, gttl, gidx, ngens, toc(tr), sprA);
+        continue;
+    end
+
+    % ------------------------------------------------------------------------ %
     % Segment each seedling
     for ns = asdls
         sidx  = sidxs(ns);
@@ -191,7 +222,7 @@ for gi = 1 : ngens
         sprA, gttl, gidx, ngens, mytoc(tg, 'hrs'), sprA);
 end
 
-if par; clear SARGS; end
+if par && ~rustseg; clear SARGS; end
 
 GSEGS = cellfun(@(x) cell2mat(x), GSEGS, 'UniformOutput', 0);
 

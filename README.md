@@ -333,6 +333,10 @@ Toolbox. Its results are close to MATLAB's but not identical.
 2. In MATLAB, open [build_rust.m](build_rust.m) and press **Run**.
 3. Set `rust = 1;` in `hypoquantyl_parameters_script.m`.
 
+Segmentation in Rust is also ported but not yet checked on real data: it
+needs the models written once by [export_for_rust.m](export_for_rust.m), then
+[compare_rust_segmentation.m](compare_rust_segmentation.m) and `rustseg = 1;`.
+
 Details, the status of the rewrite and how to compare with MATLAB:
 [rust/README.md](rust/README.md).
 
@@ -352,7 +356,8 @@ undone:
 | `<file>_velocity_regr.png` next to a tracking result | `show_results.m` | Delete the image. |
 | The `wmem` value in `hypoquantyl_parameters_script.m` (only if you clicked **Yes**) | `run_memory_test.m` | Set `wmem` back to `2`, or restore the file with git. |
 | The `profiling` folder (sample data copy and report) | `run_profile.m` | Delete the folder. |
-| The built Rust tool (`rust/private`) | `build_rust.m` | Delete the folder `rust/private`, and set `rust = 0;`. Rust itself is removed with `rustup self uninstall` in Terminal. |
+| The built Rust tool (`rust/private`) | `build_rust.m` | Delete the folder `rust/private`, and set `rust = 0;` and `rustseg = 0;`. Rust itself is removed with `rustup self uninstall` in Terminal. |
+| The model export (`rust/export`) | `export_for_rust.m` | Delete the folder `rust/export`, and set `rustseg = 0;`. |
 
 ---
 

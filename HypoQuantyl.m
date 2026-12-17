@@ -5,6 +5,7 @@ ti = tic;
 fprintf('\n%s\nReading through hypoquantyl_parameters_script...\n%s\n', sprA, sprB);
 run('hypoquantyl_parameters_script.m');
 if ~exist('rust', 'var'); rust = 0; end % older parameter scripts: track in MATLAB
+if ~exist('rustseg', 'var'); rustseg = 0; end % and segment in MATLAB
 
 % Finish path to images
 cinn = dir2(pprintf(sprintf('%s%s%s', path_to_data, filesep, tset)));
@@ -79,7 +80,8 @@ GSEGS = hypocotylSegmenter(gens, edate, vrb, path2subs, keepBoth, ...
     Nb, Nz, pz, Nd, pdp, pdx, pdy, pdw, pm, ...
     bpredict, zpredict, cpredict, sopt, mline, mscore, msample, ...
     myShps, zoomLvl, mpts, mmth, mparams, stolf, stolx, toFix, bwid, ...
-    nopts, dsz, smth, npts, slens, mbuf, abuf, scl, href, par, flp, isdl, ihyp);
+    nopts, dsz, smth, npts, slens, mbuf, abuf, scl, href, par, flp, isdl, ihyp, ...
+    rustseg);
 
 % --------------------- Segmentation Post-Processing ------------------------- %
 % Fix flipping

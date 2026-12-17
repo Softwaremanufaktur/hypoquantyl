@@ -2,10 +2,11 @@
 //! export_for_rust.m uses. The networks return constants, so the result is
 //! known: the contour follows the Z-vector the PCA gives.
 
-use hypoquantyl::contour::contour2corestructure;
+use hypoquantyl::contour::{contour2corestructure, ZRow};
 use hypoquantyl::image::Image;
 use hypoquantyl::matrix::Mat;
 use hypoquantyl::models::Store;
+use hypoquantyl::segment::{read_segment_job, run_segment_job};
 use hypoquantyl::upper::UpperModels;
 use serde_json::{json, Value};
 
@@ -51,8 +52,8 @@ impl Bin {
     }
 }
 
-#[test]
-fn stand_in_models_give_the_expected_contour() {
+/// Stand-in models [JSON and numbers], the Z-vector they give and the image.
+fn stand_in() -> (Value, Vec<f64>, Vec<ZRow>, Image) {
     let im = mat("img");
     let img = Image::from_col_major(im.rows, im.cols, im.data.clone());
     let isz = img.rows;
@@ -123,7 +124,14 @@ fn stand_in_models_give_the_expected_contour() {
         "href": b.m(&[0, 0], vec![])
     }});
 
-    let st = Store::from_parts(root, b.0);
+    (root, b.0, z, img)
+}
+
+#[test]
+fn stand_in_models_give_the_expected_contour() {
+    let (root, bin, z, img) = stand_in();
+    let isz = img.rows;
+    let st = Store::from_parts(root, bin);
     let um = UpperModels::load(&st).unwrap();
     assert_eq!(
         (um.nsegs, um.nsplt, um.npx, um.npy, um.npw),
@@ -168,4 +176,70 @@ fn stand_in_models_give_the_expected_contour() {
         .c
         .iter()
         .all(|q| q[0] > -10.0 && q[0] < isz as f64 + 10.0));
+}
+
+/// `hq segment` job on disk: two frames, the second without a lower mask.
+#[test]
+fn segment_job_runs_end_to_end() {
+    let (root, bin, _, img) = stand_in();
+    let dir = std::env::temp_dir().join(format!("hq_segment_test_{}", std::process::id()));
+    std::fs::create_dir_all(dir.join("export")).unwrap();
+    let wbin = |path: std::path::PathBuf, v: &[f64]| {
+        std::fs::write(
+            path,
+            v.iter().flat_map(|x| x.to_le_bytes()).collect::<Vec<u8>>(),
+        )
+        .unwrap()
+    };
+    std::fs::write(dir.join("export/models.json"), root.to_string()).unwrap();
+    wbin(dir.join("export/models.bin"), &bin);
+    // HQ_STANDIN_DIR=<folder> keeps a copy, to try the MATLAB side with it
+    if let Ok(keep) = std::env::var("HQ_STANDIN_DIR") {
+        std::fs::create_dir_all(&keep).unwrap();
+        std::fs::write(format!("{keep}/models.json"), root.to_string()).unwrap();
+        wbin(format!("{keep}/models.bin").into(), &bin);
+    }
+
+    let msk = {
+        let path = format!("{}/tests/data/low_msk1.txt", env!("CARGO_MANIFEST_DIR"));
+        let rows: Vec<Vec<f64>> = std::fs::read_to_string(path)
+            .unwrap()
+            .lines()
+            .filter(|l| !l.trim().is_empty())
+            .map(|l| l.split_whitespace().map(|v| v.parse().unwrap()).collect())
+            .collect();
+        Mat::from_fn(rows.len(), rows[0].len(), |i, j| rows[i][j])
+    };
+    let mut data = img.data.clone();
+    data.extend(&msk.data);
+    wbin(dir.join("images.bin"), &data);
+    let n = img.data.len();
+    let job = json!({"models": "export", "data": "images.bin",
+    "params": {"keep_both": true, "flp": null, "nopts": 0, "dsz": 5, "smth": 5, "npts": 151},
+    "frames": [
+        {"upper": {"rows": img.rows, "cols": img.cols, "offset": 0},
+         "lower": {"rows": msk.rows, "cols": msk.cols, "offset": n}},
+        {"upper": {"rows": img.rows, "cols": img.cols, "offset": 0}, "lower": null}
+    ]});
+    std::fs::write(dir.join("job.json"), job.to_string()).unwrap();
+
+    let job = read_segment_job(&dir.join("job.json")).unwrap();
+    let r = run_segment_job(&job, &|_| {}).unwrap();
+    std::fs::remove_dir_all(&dir).ok();
+    assert_eq!(r.frames.len(), 2);
+    for f in &r.frames {
+        assert!(f.upper.error.is_none(), "{:?}", f.upper.error);
+        assert_eq!(f.upper.init.as_ref().unwrap().c.len(), 210);
+        assert!(f.upper.flp.is_some());
+    }
+    assert!(
+        r.frames[0].lower.error.is_none(),
+        "{:?}",
+        r.frames[0].lower.error
+    );
+    assert_eq!(r.frames[0].lower.m.len(), 50);
+    assert!(r.frames[1].lower.error.is_some());
+    // Same JSON shape MATLAB reads
+    let txt = serde_json::to_string(&r).unwrap();
+    assert!(txt.contains("\"to_flip\""));
 }

@@ -11,11 +11,17 @@ parts plug into the MATLAB pipeline.
 | Tracking midline points between frames | `trackingWholeCurve.m` and what it calls | **done** (`src/tracking.rs`) |
 | Velocity and REGR from tracked points | `trackingProcessor.m` [with `fitFLF.m`, `flf.m`] | **done** (`src/kinematics.rs`) |
 | Averaging over seedlings, units | `averageTracking.m`, `getConversionFunctions.m` | done in Rust (`average`, `Units`); MATLAB still uses its own until the whole pipeline runs in Rust |
-| Segmentation | `segmentFullHypocotyl.m` and models in `HQ.mat` | later |
+| Segmentation, lower hypocotyl | `segmentLowerHypocotyl.m` [`mask2clipped.m`] | **done** (`src/lower.rs`), matches MATLAB to rounding |
+| Segmentation, upper hypocotyl | `segmentUpperHypocotyl.m` and the models in `HQ.mat` | **done, not yet checked on real data** (`src/upper.rs`, `src/nets.rs`); only `nopts = 0` [no optimizer] |
 | Remapping, reading experiments, saving results | `HypoQuantyl.m` | later |
 
 Tracking was done first because it takes most of the run time, and it does
 not need the trained models from `HQ.mat`.
+
+The geometry of the upper segmentation (patches, smoothing, midline,
+flipping) was checked step by step against the original MATLAB functions.
+The neural nets and the model layout can only be checked with the real
+`HQ.mat`, which needs MATLAB once: see "Segmentation" below.
 
 ## Results: close, not identical
 
@@ -62,6 +68,25 @@ extra core costs almost no memory (threads share it, unlike MATLAB workers).
 To undo: set `rust = 0;`. To remove the tool, delete the folder
 `rust/private`.
 
+### Segmentation (experimental)
+
+The Rust tool cannot read `HQ.mat`: its neural nets and PCA models are
+MATLAB objects. They are written once into plain files:
+
+1. In MATLAB, open `export_for_rust.m` in the HypoQuantyl folder and press
+   **Run**. It writes `rust/export` [a few minutes], with the MATLAB results
+   of a few sample frames for checking.
+2. Open `compare_rust_segmentation.m` and press **Run**. It segments the first
+   frames of the sample set with MATLAB and with Rust and shows how far apart
+   the results are and how long each took.
+3. If the results agree, set `rustseg = 1;` [and `nopts = 0;`] in
+   `hypoquantyl_parameters_script.m`. Each genotype is then segmented in one
+   call to the tool, on all cores.
+
+Please also push `rust/export` to the `rust` branch, so the Rust tests can
+check against it. Run `export_for_rust.m` again whenever `HQ.mat` changes.
+To undo: set `rustseg = 0;`; delete `rust/export` to remove the export.
+
 ### Comparing with MATLAB
 
 1. Run HypoQuantyl with `rust = 0;`, then with `rust = 1;`, on the same data.
@@ -97,6 +122,30 @@ Image paths may be relative to the job file. `params` may be left out (these
 are the defaults). `result.json` gives, for each seedling, `pairs` x `points`
 values of `[fraction along the midline, stretch, x, y]` in `data`.
 `--threads N` limits the CPU threads used.
+
+Segmentation:
+
+```bash
+private/target/release/hq segment job.json result.json
+```
+
+```json
+{
+  "models": "../export",
+  "data": "images.bin",
+  "params": {"keep_both": true, "flp": null, "nopts": 0, "dsz": 5, "smth": 5, "npts": 151},
+  "frames": [
+    {"upper": {"rows": 101, "cols": 101, "offset": 0},
+     "lower": {"rows": 101, "cols": 101, "offset": 10201}}
+  ]
+}
+```
+
+`images.bin` holds the upper images and lower masks as float64 values,
+column by column; `offset` counts values, not bytes. `flp` forces a direction
+[`true`: flipped], `null` compares both. `result.json` gives, per frame, the
+upper result [`to_flip`, `init`, `opt`, `flp`, each with `z`, `c`, `m`, `b`,
+`g`] and the lower `c` and `m`, or an `error`.
 
 ## Development
 
