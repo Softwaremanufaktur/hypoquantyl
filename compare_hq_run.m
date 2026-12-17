@@ -56,7 +56,18 @@ rmfile = strrep(strrep(trkfile, [filesep 'tracking' filesep], ...
 pix_per_mm = R.settings.units.pix_per_mm;
 seeds      = R.seedlings;
 if iscell(seeds); seeds = [seeds{:}]; end
+if ~isfile(rmfile) && isfolder(fileparts(rmfile))
+    % Renamed tracking file [e.g. a suffix added]: ask, don't guess, because
+    % a later run on the same day overwrites the remapping file
+    fprintf('No remapping results at\n  %s\n', rmfile);
+    [fnm , fpt] = uigetfile({'*.mat', 'MAT-files (*.mat)'}, ...
+        'Remapping result of the SAME run (Cancel: skip midlines)', ...
+        [fileparts(rmfile) filesep]);
+    if ~isequal(fnm, 0); rmfile = fullfile(fpt, fnm); end
+    fprintf('\n');
+end
 if isfile(rmfile)
+    fprintf('Remapping: %s\n', rmfile);
     M     = load(rmfile, 'GMAPS');
     gmap  = M.GMAPS{1};
     [nfrm , nsdl] = size(gmap);
