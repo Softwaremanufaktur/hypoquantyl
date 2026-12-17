@@ -11,8 +11,8 @@ parts plug into the MATLAB pipeline.
 | Tracking midline points between frames | `trackingWholeCurve.m` and what it calls | **done** (`src/tracking.rs`) |
 | Velocity and REGR from tracked points | `trackingProcessor.m` [with `fitFLF.m`, `flf.m`] | **done** (`src/kinematics.rs`) |
 | Averaging over seedlings, units | `averageTracking.m`, `getConversionFunctions.m` | done in Rust (`average`, `Units`); MATLAB still uses its own until the whole pipeline runs in Rust |
-| Segmentation, lower hypocotyl | `segmentLowerHypocotyl.m` [`mask2clipped.m`] | **done** (`src/lower.rs`), matches MATLAB to rounding |
-| Segmentation, upper hypocotyl | `segmentUpperHypocotyl.m` and the models in `HQ.mat` | **done** (`src/upper.rs`, `src/nets.rs`); only `nopts = 0` [no optimizer]. Networks, contour and score match MATLAB on real data [contour within 1e-11 px]; `pcaMidline` needs the training scores the newest `export_for_rust.m` saves |
+| Segmentation, lower hypocotyl | `segmentLowerHypocotyl.m` [`mask2clipped.m`] | **done** (`src/lower.rs`), matches MATLAB on real data within 1e-13 px |
+| Segmentation, upper hypocotyl | `segmentUpperHypocotyl.m` and the models in `HQ.mat` | **done** (`src/upper.rs`, `src/nets.rs`); only `nopts = 0` [no optimizer]. Matches MATLAB on real data: whole segmentation within 5e-5 px [single-precision networks], everything after the networks within 1e-11 px |
 | Remapping, reading experiments, saving results | `HypoQuantyl.m` | later |
 
 Tracking was done first because it takes most of the run time, and it does
@@ -56,7 +56,8 @@ the same data (see below).
    Visual Studio C++ Build Tools.
 2. **Build the tool**: in MATLAB, open `build_rust.m` in the HypoQuantyl folder
    and press **Run**. The first build downloads a few libraries and takes a
-   few minutes. Run it again after each update of HypoQuantyl.
+   few minutes. After an update of HypoQuantyl [git pull], HypoQuantyl
+   rebuilds the tool by itself on the next run.
 3. **Switch tracking to Rust**: in `hypoquantyl_parameters_script.m`, set
    `rust = 1;` and run HypoQuantyl as usual.
 

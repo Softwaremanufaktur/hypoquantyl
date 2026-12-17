@@ -4,6 +4,7 @@
 //! models' training scores.
 
 use hypoquantyl::image::Image;
+use hypoquantyl::lower::{mask2clipped_with, LowerParams};
 use hypoquantyl::midline::{Midline, MidlineParams};
 use hypoquantyl::models::Store;
 use hypoquantyl::upper::UpperModels;
@@ -109,12 +110,28 @@ fn upper_matches_matlab() {
         if let Some(s) = f.get("segment") {
             let uimg = image(&rf, &f["uimg"]);
             let r = um.segment(&uimg, None, true).unwrap();
-            let to_flip = rf.num(&s["toFlip"]).unwrap() != 0.0;
+            // A plain number in the JSON [or a matrix]
+            let to_flip = s["toFlip"]
+                .as_f64()
+                .unwrap_or_else(|| rf.num(&s["toFlip"]).unwrap())
+                != 0.0;
             assert_eq!(r.to_flip, to_flip, "frame {frm}: direction");
             let dc = maxdiff(&r.init.c, &pts(&rf, &s["init"]["c"]));
             let dm = maxdiff(&r.init.m, &pts(&rf, &s["init"]["m"]));
             eprintln!("frame {frm} segment: contour {dc:.1e} midline {dm:.1e}");
             assert!(dc < 0.05 && dm < 0.05);
+
+            // Lower hypocotyl from the mask, with the same midline method
+            let msk = rf.mat(&f["lmsk"]).unwrap();
+            let lp = LowerParams {
+                seg_lengths: um.seg_lengths.clone(),
+                ..LowerParams::default()
+            };
+            let lo = mask2clipped_with(&msk, &lp, &um.mline).unwrap();
+            let lc = maxdiff(&lo.contour, &pts(&rf, &s["lower"]["c"]));
+            let lm = maxdiff(&lo.midline, &pts(&rf, &s["lower"]["m"]));
+            eprintln!("frame {frm} lower: contour {lc:.1e} midline {lm:.1e}");
+            assert!(lc < 1e-6 && lm < 1e-6);
         }
     }
 }

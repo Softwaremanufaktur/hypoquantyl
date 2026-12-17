@@ -1,32 +1,45 @@
 function exe = hqRustExe
-%% hqRustExe: path to the compiled Rust tool, with help if it is missing
-% The tool is built by build_rust.m into rust/private/target/release. It is
-% not rebuilt when HypoQuantyl is updated, so this also stops with a clear
-% message when the Rust sources are newer than the tool.
+%% hqRustExe: path to the compiled Rust tool, built first if needed
+% The tool lives in rust/private/target/release. When it is missing, or the
+% Rust sources changed since it was built [e.g. after git pull], it is
+% rebuilt here with build_rust.m, which takes a minute.
 
 hqdir = fileparts(fileparts(fileparts(mfilename('fullpath'))));
-exe   = fullfile(hqdir, 'rust', 'private', 'target', 'release', 'hq');
+rdir  = fullfile(hqdir, 'rust');
+exe   = fullfile(rdir, 'private', 'target', 'release', 'hq');
 if ispc; exe = [exe , '.exe']; end
 
+why = '';
 if ~isfile(exe)
-    error('hqRustExe:missing', ['The Rust tool is not built yet:\n%s\n\n' ...
-        'Open build_rust.m in the HypoQuantyl folder and press Run, or set ' ...
-        'rust = 0 and rustseg = 0 in hypoquantyl_parameters_script.m.'], exe);
+    why = 'is not built yet';
+elseif isOutdated(rdir, exe)
+    why = 'is older than its sources [HypoQuantyl was updated]';
+end
+if isempty(why); return; end
+
+fprintf('\nThe Rust tool %s: building it now...\n', why);
+try
+    build_rust(1);
+catch err
+    error('hqRustExe:build', ['The Rust tool %s, and building it ' ...
+        'failed:\n%s\n\nOpen build_rust.m and press Run for details, or set ' ...
+        'rust = 0 and rustseg = 0 in hypoquantyl_parameters_script.m.'], ...
+        why, err.message);
+end
+if ~isfile(exe)
+    error('hqRustExe:missing', 'The Rust tool was not built:\n%s', exe);
+end
 end
 
-% Sources changed since the last build [e.g. after git pull]?
+function tf = isOutdated(rdir, exe)
+%% isOutdated: any Rust source newer than the last build?
+tf = false;
 try
-    rdir = fullfile(hqdir, 'rust');
     srcs = [dir(fullfile(rdir, 'src', '**', '*.rs')) ; ...
         dir(fullfile(rdir, 'Cargo.toml')) ; dir(fullfile(rdir, 'Cargo.lock'))];
-    bin  = dir(exe);
-    if ~isempty(srcs) && max([srcs.datenum]) > bin.datenum + 1 / 86400
-        error('hqRustExe:outdated', ['The Rust tool is older than its ' ...
-            'sources [HypoQuantyl was updated since it was built].\n\n' ...
-            'Open build_rust.m in the HypoQuantyl folder and press Run, ' ...
-            'then start again.']);
-    end
-catch err
-    if strcmp(err.identifier, 'hqRustExe:outdated'); rethrow(err); end
+    stmp = dir(fullfile(rdir, 'private', 'build.stamp'));
+    if isempty(stmp); stmp = dir(exe); end % built before stamps existed
+    tf = ~isempty(srcs) && max([srcs.datenum]) > stmp.datenum + 1 / 86400;
+catch
 end
 end

@@ -1,6 +1,13 @@
-function build_rust
-%% build_rust: one-click build of HypoQuantyl's Rust tracking tool
+function exe = build_rust(quiet)
+%% build_rust: one-click build of HypoQuantyl's Rust tool
 % Open this file in MATLAB and press the green Run button.
+%
+% HypoQuantyl also runs this by itself [quietly] when rust = 1 or
+% rustseg = 1 and the tool is missing or older than its sources, e.g.
+% after git pull.
+%
+% Input:
+%   quiet: no dialogs; errors are thrown instead of shown [default 0]
 %
 % Builds rust/private/target/release/hq [hq.exe on Windows], the compiled
 % tracking tool used when rust = 1 in hypoquantyl_parameters_script.m. It
@@ -10,7 +17,9 @@ function build_rust
 % Building changes nothing outside the HypoQuantyl folder. To undo it,
 % delete the folder rust/private.
 
+if nargin < 1; quiet = 0; end
 ttl = 'Build Rust tool';
+exe = '';
 try
     hqdir = fileparts(mfilename('fullpath'));
     if isempty(hqdir); hqdir = pwd; end
@@ -37,6 +46,9 @@ try
                     'tools, first run:  xcode-select --install']}];
             end
         end
+        if quiet
+            error('buildrust:nocargo', '%s\n', how{:});
+        end
         fprintf('%s\n', how{:});
         uiwait(msgbox(how, ttl, 'modal'));
         return;
@@ -62,12 +74,17 @@ try
         error('buildrust:run', 'The tool was built but does not run:\n%s', out);
     end
 
+    % Mark the build as current [see hqRustExe]
+    fid = fopen(fullfile(rdir, 'private', 'build.stamp'), 'w');
+    if fid > 0; fprintf(fid, '%s\n', datestr(now, 31)); fclose(fid); end
+
     msg = sprintf(['Done! %s\n%s\n\nTo use it, set  rust = 1  in ' ...
         'hypoquantyl_parameters_script.m.'], strtrim(out), exe);
     fprintf('%s\n', msg);
-    uiwait(msgbox(msg, ttl, 'modal'));
+    if ~quiet; uiwait(msgbox(msg, ttl, 'modal')); end
 
 catch err
+    if quiet; rethrow(err); end
     fprintf(2, '%s\n', err.getReport);
     uiwait(errordlg({'Building stopped with an error:', '', err.message, ...
         '', 'Details are in the Command Window.'}, ttl, 'modal'));
