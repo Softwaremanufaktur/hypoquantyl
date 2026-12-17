@@ -143,6 +143,13 @@ In MATLAB, `readmatrix('velocity.csv')` reads a table, and
 `results.json` with all arrays in place, e.g. `R.stats.velocity` or
 `R.seedlings(1).midlines(:,:,5)`.
 
+To check `hq run` against HypoQuantyl.m on the same images, run
+`compare_hq_run` in MATLAB [HypoQuantyl folder] and pick the MATLAB tracking
+file [`<odir>/output/<date>/tracking/<date>_tracking_<...>.mat`, where
+`odir = pwd` is MATLAB's Current Folder during the run] and the `hq_output`
+folder of the genotype. It prints the differences in midlines, lengths,
+velocity and REGR, and shows both maps side by side.
+
 Unlike HypoQuantyl.m, each genotype folder is analysed and averaged on its
 own [HypoQuantyl.m tracks the first genotype only]. `exclude = [5]` under
 `[data]` leaves seedling 5 out of the average [`iex`]. The plot's length axis
