@@ -41,7 +41,7 @@ pub struct TrackOutput {
     pub seedlings: Vec<SeedlingOutput>,
 }
 
-#[derive(Debug, Serialize, Deserialize)]
+#[derive(Clone, Debug, Serialize, Deserialize)]
 pub struct SeedlingOutput {
     pub name: String,
     /// Number of frame pairs and of points per pair

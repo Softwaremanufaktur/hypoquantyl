@@ -9,9 +9,11 @@
 //! documented defaults, and small differences in rounding can lead the search
 //! to a slightly different end point.
 
+pub mod config;
 pub mod contour;
 pub mod curve;
 pub mod domain;
+pub mod flipfix;
 pub mod grid;
 pub mod image;
 pub mod io;
@@ -24,6 +26,11 @@ pub mod models;
 pub mod morph;
 pub mod nets;
 pub mod optim;
+pub mod output;
+pub mod pipeline;
+pub mod plot;
+pub mod prep;
+pub mod remap;
 pub mod segment;
 pub mod tiff;
 pub mod tracking;
