@@ -98,7 +98,7 @@ fn axes(rows: usize, cols: usize, lthr: f64, u: &Units) -> (Vec<f64>, Vec<f64>) 
     (d, h)
 }
 
-fn write_map_csv(path: &Path, m: &Mat, dist: &[f64], hours: &[f64]) -> Result<()> {
+pub(crate) fn write_map_csv(path: &Path, m: &Mat, dist: &[f64], hours: &[f64]) -> Result<()> {
     let mut s = String::from("distance_mm");
     for h in hours {
         write!(s, ",{h:.4}").unwrap();
@@ -134,7 +134,12 @@ fn clean(name: &str) -> String {
 }
 
 /// Tip angles per frame: mean, standard error, count, then each seedling.
-fn write_angle_csv(path: &Path, sr: &Series, per: &[(usize, &[f64])], u: &Units) -> Result<()> {
+pub(crate) fn write_angle_csv(
+    path: &Path,
+    sr: &Series,
+    per: &[(usize, &[f64])],
+    u: &Units,
+) -> Result<()> {
     let mut s = String::from("frame,hours,mean_deg,sem_deg,n");
     for (num, _) in per {
         write!(s, ",seedling_{num}_deg").unwrap();
@@ -237,6 +242,7 @@ fn write_bending(
                     sem: &abs.sem,
                     others: others(&|s| &s.tip_angle[..]),
                     range: cfg.plot.tip_angle_range,
+                    xlabel: String::new(),
                 },
                 LinePanel {
                     title: format!("Change since the first frame (deg)\n{ttl}"),
@@ -246,6 +252,7 @@ fn write_bending(
                     sem: &rel.sem,
                     others: others(&|s| &s.tip_angle_relative[..]),
                     range: cfg.plot.tip_angle_range,
+                    xlabel: String::new(),
                 },
             ],
             mark,

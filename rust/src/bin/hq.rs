@@ -23,6 +23,14 @@ Usage:
   hq segment <job.json> <result.json> [--threads N]
       Segment the upper and lower hypocotyl of every frame in the job, with
       the models export_for_rust.m wrote.
+  hq plate <plate.toml> [--threads N]
+      Hypocotyls on a whole plate photographed over time [no models
+      needed]: finds and numbers every seedling, tracks it, and measures
+      growth [velocity, REGR] and bending. Writes overview.png [numbered
+      midlines], CSV tables, figures and results.json [see the settings].
+  hq plate init [plate.toml]
+      Write a plate settings file with every setting and its default
+      [default name: plate.toml].
   hq bending <job.json> <result.json>
       Tip angle and curvature of each seedling from its midlines [the
       [bending] part of hq run, for MATLAB].
@@ -44,6 +52,7 @@ fn run() -> Result<()> {
         Some("track") => track(&args[1..]),
         Some("segment") => segment(&args[1..]),
         Some("bending") => bending(&args[1..]),
+        Some("plate") => plate(&args[1..]),
         Some("--version") | Some("-V") => {
             println!("hq {}", env!("CARGO_PKG_VERSION"));
             Ok(())
@@ -54,6 +63,75 @@ fn run() -> Result<()> {
         }
         Some(other) => bail!("unknown command '{other}'\n\n{USAGE}"),
     }
+}
+
+fn plate(args: &[String]) -> Result<()> {
+    use hypoquantyl::plate::{output::write_all, run, PlateConfig, TEMPLATE};
+    if args.first().map(String::as_str) == Some("init") {
+        let path = args.get(1).map_or("plate.toml", String::as_str);
+        if std::path::Path::new(path).exists() {
+            bail!("{path} exists already; not overwritten");
+        }
+        std::fs::write(path, TEMPLATE).with_context(|| format!("could not write {path}"))?;
+        println!(
+            "Wrote {path}: set [data] images and [detection] pix_per_mm, then run hq plate {path}"
+        );
+        return Ok(());
+    }
+    let mut file = None;
+    let mut threads = 0usize;
+    let mut i = 0;
+    while i < args.len() {
+        match args[i].as_str() {
+            "--threads" => {
+                threads = args
+                    .get(i + 1)
+                    .and_then(|v| v.parse().ok())
+                    .context("--threads needs a number")?;
+                i += 1;
+            }
+            a if file.is_none() => file = Some(a.to_string()),
+            a => bail!("unexpected argument '{a}'\n\n{USAGE}"),
+        }
+        i += 1;
+    }
+    let Some(file) = file else {
+        bail!("plate needs a settings file [hq plate init writes one]\n\n{USAGE}")
+    };
+    if threads > 0 {
+        rayon::ThreadPoolBuilder::new()
+            .num_threads(threads)
+            .build_global()
+            .ok();
+    }
+    let t = Instant::now();
+    let cfg = PlateConfig::load(std::path::Path::new(&file))?;
+    let d = &cfg.detection;
+    println!(
+        "hq plate: {:.2} pixels / mm, {} h per frame; ridge {} / {} percentile, contrast >= {} x median, apex extension {}",
+        d.pix_per_mm,
+        cfg.data.hours_per_frame,
+        d.ridge_percentile,
+        d.ridge_low_percentile,
+        d.min_contrast,
+        if d.extend_apex { format!("on [{}]", d.extend_threshold) } else { "off".into() }
+    );
+    println!(
+        "Growth: {} | Bending: tip angle {} | curvature {} | select {:?} exclude {:?}",
+        if cfg.growth.regr { "on" } else { "off" },
+        if cfg.bending.tip_angle { "on" } else { "off" },
+        if cfg.bending.curvature { "on" } else { "off" },
+        cfg.data.select,
+        cfg.data.exclude
+    );
+    let r = run(&cfg, &|s| println!("{s}"))?;
+    let dir = write_all(&cfg, &r)?;
+    println!(
+        "Done in {:.1} s: results in {}",
+        t.elapsed().as_secs_f64(),
+        dir.display()
+    );
+    Ok(())
 }
 
 fn bending(args: &[String]) -> Result<()> {

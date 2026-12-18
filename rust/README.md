@@ -231,6 +231,82 @@ Not ported: the segmentation optimizer [`nopts > 0`] and the score that
 MATLAB recomputes for flip-fixed frames [the frame keeps the score of its
 prediction; the score is only reported, never used].
 
+## Whole plates: `hq plate`
+
+`hq plate` is for photos of a whole plate with many seedlings, taken over
+time [e.g. one photo per hour]. It needs no models and no MATLAB. It
+finds each hypocotyl as a bright thin line, follows it through the frames,
+and measures growth and bending:
+
+- **velocity and REGR along the hypocotyl** [KymoRod-like]: marks on the
+  hypocotyl are matched between frames `window_hours` apart, which gives how
+  fast each point moves away from the apex; the slope of that velocity is the
+  relative elemental growth rate [% / h];
+- **tip angle and curvature**, the same measures as `hq run`.
+
+```bash
+hq plate init plate.toml     # every setting, with its default
+# set [data] images and [detection] pix_per_mm, then
+hq plate plate.toml
+```
+
+### Picking seedlings
+
+1. Run once with `select = []` and `exclude = []`. `overview.png` shows
+   the first and last frame with every seedling found and its number:
+   red is analysed, orange is left out automatically [the reason is in
+   `seedlings.csv`], grey is left out by `select` / `exclude`.
+2. If needed, run again with `select = [3, 4, 5, 7, 15, 45]` [only these]
+   or `exclude = [12, 30]` [all but these]. Seedlings picked with `select`
+   are analysed even when they would be left out automatically.
+
+The numbers stay the same as long as the images and the `[detection]` and
+`[tracking]` settings stay the same: rows from the top, left to right in a
+row.
+
+### The cut-offs
+
+All of them are settings in `plate.toml`:
+
+| setting | default | what it does |
+|---|---|---|
+| `detection.pix_per_mm` | 30 | image scale; measure it on a ruler |
+| `detection.ridge_percentile` | 97 | a line must be this bright [ridge filter, percentile of the image] somewhere |
+| `detection.ridge_low_percentile` | 93 | ...and this bright everywhere along it |
+| `detection.min_contrast` | 0.5 | least contrast, x the median of all lines |
+| `detection.max_width` | 1.6 | wider is a blurred ghost, x the median width |
+| `detection.border` | 0.03 | lines this close to the image edges are the plate rim [fraction of the width] |
+| `detection.min_length_mm` | 2 | shortest hypocotyl |
+| `detection.extend_apex` | false | follow faint, bent tops past the apex |
+| `detection.extend_threshold` | 0.7 | how faint the top may be [higher stops sooner] |
+| `tracking.max_shift_px` | 20 | largest move of a midline between frames |
+| `tracking.min_frames` | 0.5 | a seedling must be found in this fraction of the frames |
+| `growth.window_hours` | 4 | time between the frames compared |
+| `growth.max_mm` | 12 | how far down from the apex |
+
+A seedling is also left out of growth when it has too few frames, too few
+matched marks, no growth at the base, or an unsteady velocity.
+
+`extend_apex` is off because, on the test series, it often ran on into the
+cotyledons: tip angles and REGR got noisier. Strongly bent tops [~90°] are
+then cut at the bend.
+
+### Output
+
+| file | content |
+|---|---|
+| `overview.png` | first and last frame, numbered midlines |
+| `previews/` | every frame with its midlines [`previews = true`] |
+| `seedlings.csv` | number, used or not and why, frames found, apex position |
+| `lengths.csv` | midline length [mm] per seedling and frame |
+| `velocity.csv`, `regr.csv`, `growth.png` | velocity [mm / h] and REGR [% / h] against the distance from the apex |
+| `regr_map.csv`, `regr_map.png` | average REGR over time and distance |
+| `tip_angle*.csv`, `curvature*.csv`, `*.png` | bending, as in `hq run` |
+| `results.json` | settings and every number above |
+| `midlines.json` | the midlines as an `hq bending` job |
+
+On a 24-frame series of 3727 x 3062 photos this takes about 25 s on 4 cores.
+
 ## The other commands
 
 The tool can also run parts of the pipeline for MATLAB:

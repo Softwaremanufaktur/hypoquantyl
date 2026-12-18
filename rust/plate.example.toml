@@ -1,0 +1,60 @@
+# Settings for `hq plate`: hypocotyls on a whole plate, photographed over
+# time [e.g. a camera over a square plate, many seedlings per photo].
+#
+# Every setting below shows its default; delete the ones you do not change.
+# Relative paths are relative to this file.
+#
+# Run 1: leave select and exclude empty. overview.png in the output folder
+# shows every seedling found, with its number. Run 2 [optional]: pick
+# seedlings by number with select [only these] or exclude [all but these].
+# The same images and [detection] settings always give the same numbers.
+
+[data]
+images = ""                 # folder with the frames, one photo per time point [name order]
+extension = "tif"           # extension of the frames [any letter case]
+output = "hq_plate_output"  # where the results go
+hours_per_frame = 1.0       # time between frames [hours]
+select = []                 # seedling numbers to analyse, e.g. [3, 4, 5, 7, 15, 45]; [] : all
+exclude = []                # seedling numbers to leave out
+previews = false            # also write previews/<frame>.png with the midlines of every frame
+
+[detection]
+pix_per_mm = 30.0           # image scale [pixels per mm]; measure it on a ruler photo
+# A hypocotyl is a bright thin line. The ridge filter's strength must pass
+# ridge_percentile somewhere along it and ridge_low_percentile everywhere
+# along it [percentiles of the whole image: higher = stricter].
+ridge_percentile = 97.0
+ridge_low_percentile = 93.0
+min_contrast = 0.5          # least contrast against the background [x the median of all lines found]
+max_width = 1.6             # wider than this [x the median width]: a blurred ghost
+border = 0.03               # lines this close to the image edges are the plate rim [fraction of the width]
+min_length_mm = 2.0         # shortest hypocotyl [mm]
+# Follow faint, strongly bent tops past the apex. Off by default: it often
+# runs on into the cotyledons, which makes tip angles and REGR noisier.
+extend_apex = false
+extend_threshold = 0.7      # contrast the line past the apex needs [noise units; higher = stops sooner]
+
+[tracking]
+max_shift_px = 20.0         # largest distance between a seedling's midlines in two frames [pixels]
+min_frames = 0.5            # a seedling must be found in at least this fraction of the frames
+
+[growth]
+regr = true                 # velocity and REGR along the hypocotyl from the marks on it
+window_hours = 4.0          # time between the frames compared [hours]
+max_mm = 12.0               # how far down from the apex [mm]
+
+[bending]
+# As in hq.toml: tip angle and curvature from the midlines.
+tip_angle = true
+curvature = true
+skip_mm = 0.5        # the straight part starts this far below the apex...
+length_mm = 0.5      # ...and is this long [mm along the midline]
+positive = "right"   # angles and curvature are + towards this side of the image [e.g. the light]
+smooth_mm = 0.1      # smoothing along the midline before the curvature [0: none]
+smooth_frames = 1    # moving average of the curvature map over frames [1: none]
+points = 200         # points along the midline in the curvature maps
+
+[plot]
+regr_range = [0.0, 0.6]          # colour range of the REGR map [% / h]
+tip_angle_range = [0.0, 0.0]     # y range of the tip angle charts [deg; [0, 0]: from the values]
+curvature_range = [-60.0, 60.0]  # colour range of the curvature map [deg / mm]

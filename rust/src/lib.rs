@@ -29,6 +29,7 @@ pub mod nets;
 pub mod optim;
 pub mod output;
 pub mod pipeline;
+pub mod plate;
 pub mod plot;
 pub mod prep;
 pub mod remap;

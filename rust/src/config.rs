@@ -201,7 +201,12 @@ impl Default for PlotConfig {
 }
 
 /// Keys of `user` that `known` lacks, as dotted paths.
-fn unknown_keys(user: &toml::Table, known: &toml::Table, pre: &str, out: &mut Vec<String>) {
+pub(crate) fn unknown_keys(
+    user: &toml::Table,
+    known: &toml::Table,
+    pre: &str,
+    out: &mut Vec<String>,
+) {
     for (k, v) in user {
         let path = format!("{pre}{k}");
         match known.get(k) {

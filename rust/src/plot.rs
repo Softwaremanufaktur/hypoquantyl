@@ -89,6 +89,21 @@ impl Canvas {
     /// Text placed by `ax` along x and `ay` along y [Middle: centred on the
     /// letters' height]. `up`: turned 90 degrees, reading upwards.
     fn text(&mut self, s: &str, x: f32, y: f32, size: f32, ax: Align, ay: Align, up: bool) {
+        self.text_rgb(s, x, y, size, ax, ay, up, BLACK);
+    }
+
+    #[allow(clippy::too_many_arguments)]
+    fn text_rgb(
+        &mut self,
+        s: &str,
+        x: f32,
+        y: f32,
+        size: f32,
+        ax: Align,
+        ay: Align,
+        up: bool,
+        c: Rgb,
+    ) {
         let scale = PxScale::from(size);
         let f = self.font.as_scaled(scale);
         let w = self.text_width(s, size);
@@ -126,18 +141,26 @@ impl Canvas {
             } else {
                 (x + lx, y + ly)
             };
-            self.blend(cx.round() as i64, cy.round() as i64, BLACK, cov.min(1.0));
+            self.blend(cx.round() as i64, cy.round() as i64, c, cov.min(1.0));
         }
     }
 
     fn save(&self, path: &Path) -> Result<()> {
+        use image::codecs::png::{CompressionType, FilterType, PngEncoder};
+        use image::ImageEncoder;
         let raw: Vec<u8> = self.px.iter().flatten().copied().collect();
-        image::save_buffer(
-            path,
+        let f = std::fs::File::create(path)
+            .with_context(|| format!("could not write {}", path.display()))?;
+        PngEncoder::new_with_quality(
+            std::io::BufWriter::new(f),
+            CompressionType::Best,
+            FilterType::Adaptive,
+        )
+        .write_image(
             &raw,
             self.w as u32,
             self.h as u32,
-            image::ColorType::Rgb8,
+            image::ExtendedColorType::Rgb8,
         )
         .with_context(|| format!("could not write {}", path.display()))
     }
@@ -189,7 +212,7 @@ fn ticks(lo: f64, hi: f64, n: usize) -> Vec<f64> {
 }
 
 /// Shortest label of a tick value.
-fn label(v: f64) -> String {
+pub fn label(v: f64) -> String {
     let s = format!("{:.2}", v);
     let s = s.trim_end_matches('0').trim_end_matches('.');
     if s == "-0" {
@@ -384,6 +407,8 @@ pub struct LinePanel<'a> {
     pub others: Vec<&'a [f64]>,
     /// y range [lo == hi: from the values]
     pub range: [f64; 2],
+    /// Label of the x axis [values in `hours`; "" : "t (h)"]
+    pub xlabel: String,
 }
 
 impl Canvas {
@@ -543,7 +568,11 @@ pub fn line_figure(panels: &[LinePanel], mark_hours: Option<f64>, path: &Path) -
             v += st;
         }
         cv.text(
-            "t (h)",
+            if p.xlabel.is_empty() {
+                "t (h)"
+            } else {
+                &p.xlabel
+            },
             (x0 + wd / 2) as f32,
             (y0 + ht + 50) as f32,
             fs,
@@ -575,6 +604,69 @@ pub fn line_figure(panels: &[LinePanel], mark_hours: Option<f64>, path: &Path) -
         }
     }
     cv.save(path)
+}
+
+/// A photo to draw on: grey pictures placed side by side, lines and
+/// labels on top.
+pub struct Picture {
+    cv: Canvas,
+}
+
+impl Picture {
+    /// A black picture of `w` x `h`.
+    pub fn new(w: usize, h: usize) -> Result<Self> {
+        let mut cv = Canvas::new(w, h)?;
+        cv.px.iter_mut().for_each(|p| *p = BLACK);
+        Ok(Picture { cv })
+    }
+
+    /// Grey pixels [row by row, `w` x `h`] placed at (x0, y0).
+    pub fn grey(&mut self, x0: usize, y0: usize, w: usize, h: usize, px: &[u8]) {
+        for y in 0..h {
+            for x in 0..w {
+                let v = px[y * w + x];
+                self.cv.put((x0 + x) as i64, (y0 + y) as i64, [v, v, v]);
+            }
+        }
+    }
+
+    /// Line through the points [x, y], `width` pixels wide.
+    pub fn polyline(&mut self, pts: &[[f64; 2]], width: f64, c: [u8; 3]) {
+        for w in pts.windows(2) {
+            self.cv
+                .line((w[0][0], w[0][1]), (w[1][0], w[1][1]), width, c);
+        }
+    }
+
+    /// Text with its top left corner at (x, y), with a dark outline.
+    pub fn label(&mut self, s: &str, x: f64, y: f64, size: f32, c: [u8; 3]) {
+        for (dx, dy) in [(-2.0, 0.0), (2.0, 0.0), (0.0, -2.0), (0.0, 2.0)] {
+            self.cv.text_rgb(
+                s,
+                (x + dx) as f32,
+                (y + dy) as f32,
+                size,
+                Align::Start,
+                Align::Start,
+                false,
+                BLACK,
+            );
+        }
+        self.cv.text_rgb(
+            s,
+            x as f32,
+            y as f32,
+            size,
+            Align::Start,
+            Align::Start,
+            false,
+            c,
+        );
+    }
+
+    pub fn save(&self, path: &Path) -> Result<()> {
+        self.cv.save(path)
+    }
 }
 
 #[cfg(test)]
