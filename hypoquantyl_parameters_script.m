@@ -96,6 +96,17 @@ fmax  = 20;                        % FLF fit Fmax
 ki    = 0.02;                      % FLF fit initial k
 ni    = 0.3;                       % FLF fit initial n
 
+% Bending: tip angle and curvature from the midlines [needs the Rust tool,
+% which HypoQuantyl builds by itself; see rust/README.md, "Bending"]
+btip  = 1;       % Tip angle of the straight part below the hook [1 on, 0 off]
+bcrv  = 1;       % Curvature along the hypocotyl over time [1 on, 0 off]
+bskp  = 0.5;     % The straight part starts this far below the apex [mm]...
+blen  = 0.5;     % ...and is this long [mm along the midline]
+bpos  = 'right'; % Angles and curvature are + towards this side of the image
+bsmth = 0.1;     % Smoothing along the midline before the curvature [mm]
+bfrm  = 1;       % Curvature smoothing over frames [moving average; 1 = none]
+bpts  = 200;     % Points along the midline in the curvature maps
+
 % Exclude slow-growing seedling [for multiple_seedling.zip]
 if strcmp(tset, 'multiple'); iex  = 5; else iex = []; end
 

@@ -93,7 +93,26 @@ try
             perr.message);
     end
     fprintf('%s\n', msg);
-    uiwait(msgbox({sprintf('Velocity and REGR for %s', enm), '', msg}, ...
+    what = 'Velocity and REGR';
+
+    %% Bending, when HypoQuantyl measured it [bending folder next to tracking]
+    bfin = strrep(strrep(fin, [filesep 'tracking' filesep], ...
+        [filesep 'bending' filesep]), '_tracking_', '_bending_');
+    if ~strcmp(bfin, fin) && isfile(bfin)
+        B    = load(bfin, 'BEND');
+        bfig = plotBending(B.BEND, fixtitle(enm), fidx + 1);
+        bpng = fullfile(fpt, [bnm , '_bending.png']);
+        try
+            exportgraphics(bfig, bpng, 'Resolution', 200);
+            msg = sprintf('%s\n%s', msg, bpng);
+        catch perr
+            msg = sprintf('%s\nThe bending plot could not be saved: %s', ...
+                msg, perr.message);
+        end
+        fprintf('Bending plot: %s\n', bpng);
+        what = 'Velocity, REGR and bending';
+    end
+    uiwait(msgbox({sprintf('%s for %s', what, enm), '', msg}, ...
         ttl, 'modal'));
 
 catch err
@@ -101,4 +120,62 @@ catch err
     uiwait(errordlg({'Showing the results stopped with an error:', '', ...
         err.message, '', 'Details are in the Command Window.'}, ttl, 'modal'));
 end
+end
+
+function fig = plotBending(B, ttl, fidx)
+%% plotBending: tip angle over time and the curvature map [from hqBendingRust]
+fig  = figure(fidx);
+clf(fig);
+side = B.params.positive;
+blue = [0 , 0.35 , 0.8];
+np   = 2 * ~isempty(B.tip_angle) + ~isempty(B.curvature);
+k    = 0;
+if ~isempty(B.tip_angle)
+    S = {B.tip_angle , B.tip_angle_relative};
+    T = {sprintf('Tip angle (deg, + = %s)', side) , ...
+        'Change since the first frame (deg)'};
+    for i = 1 : 2
+        k = k + 1;
+        subplot(1, np, k);
+        hold on;
+        s  = S{i};
+        h  = B.hours(:)';
+        ok = ~isnan(s.mean) & ~isnan(s.sem);
+        if size(s.per_seedling, 1) > 1
+            plot(h, s.per_seedling', 'Color', [0.7 , 0.7 , 0.7]);
+        end
+        if any(ok)
+            fill([h(ok) , fliplr(h(ok))], ...
+                [s.mean(ok) + s.sem(ok) , fliplr(s.mean(ok) - s.sem(ok))], ...
+                blue, 'FaceAlpha', 0.2, 'EdgeColor', 'none');
+        end
+        plot(h, s.mean, 'Color', blue, 'LineWidth', 2);
+        plot(h([1 , end]), [0 , 0], ':k');
+        hold off;
+        box on;
+        xlim(h([1 , end]));
+        xlabel('t (h)');
+        ylabel('angle (deg)');
+        title({T{i} , ttl}, 'Interpreter', 'none');
+    end
+end
+if ~isempty(B.curvature)
+    k = k + 1;
+    subplot(1, np, k);
+    imagesc(B.hours, B.distance_mm, B.curvature.mean);
+    % Blue - white - red: negative, zero, positive
+    t   = linspace(0, 1, 128)';
+    neg = [33 , 102 , 172] / 255;
+    pos = [178 , 24 , 43] / 255;
+    cmp = [neg + t * (1 - neg) ; 1 - t * (1 - pos)];
+    colormap(gca, cmp);
+    set(gca, 'CLim', [-100 , 100]);
+    colorbar;
+    xlabel('t (h)');
+    ylabel('L (mm)');
+    title({sprintf('Curvature (deg / mm, + = %s)', side) , ttl}, ...
+        'Interpreter', 'none');
+end
+set(fig, 'Position', [100 , 100 , 450 * max(np, 1) , 420]);
+drawnow;
 end

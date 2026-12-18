@@ -466,15 +466,9 @@ pub struct BendingSeedlingInput {
     pub midlines: Vec<Vec<[f64; 2]>>,
 }
 
-/// Matrix as a list of rows [what MATLAB's jsondecode turns into a matrix].
-fn rows(m: &Mat) -> Vec<Vec<f64>> {
-    (0..m.rows)
-        .map(|r| (0..m.cols).map(|c| m.get(r, c)).collect())
-        .collect()
-}
-
-/// `hq bending` output [NaN becomes null, which jsondecode reads as NaN in
-/// a numeric array].
+/// `hq bending` output. Matrices are `{rows, cols, data}` with the values
+/// column by column, as in `hq track` [MATLAB: `reshape(data, rows, cols)`];
+/// NaN becomes null, which jsondecode reads as NaN in a numeric array.
 pub fn job_output(job: &BendingJob, b: &Bending) -> serde_json::Value {
     use serde_json::json;
     let seedlings: Vec<_> = job
@@ -486,20 +480,21 @@ pub fn job_output(job: &BendingJob, b: &Bending) -> serde_json::Value {
                 "name": i.name,
                 "tip_angle": s.tip_angle,
                 "tip_angle_relative": s.tip_angle_relative,
-                "curvature": s.curvature.as_ref().map(rows),
+                "curvature": s.curvature,
             })
         })
         .collect();
     json!({
         "version": 1,
-        "about": "tip angles [degrees from straight up, + towards params.positive], a value per frame; curvature [degrees per mm, a row per distance from the apex (distance_mm), a column per frame]; averaged: seedlings in the averages [from 1]",
+        "about": "tip angles [degrees from straight up, + towards params.positive], a value per frame; curvature [degrees per mm, a row per distance from the apex (distance_mm), a column per frame; rows, cols, data column by column]; averaged: seedlings in the averages [from 1]",
         "params": b.params,
         "distance_mm": b.distance_mm(),
         "averaged": b.averaged.iter().map(|i| i + 1).collect::<Vec<_>>(),
         "tip_angle": b.tip_angle,
         "tip_angle_relative": b.tip_angle_relative,
-        "curvature": b.curvature.as_ref().map(rows),
-        "curvature_sem": b.curvature_sem.as_ref().map(rows),
+        "curvature": b.curvature,
+        "curvature_sem": b.curvature_sem,
+        "curvature_n": b.curvature_n,
         "seedlings": seedlings,
     })
 }

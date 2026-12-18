@@ -9,6 +9,8 @@ fprintf('\n%s\nReading through hypoquantyl_parameters_script...\n%s\n', sprA, sp
 run('hypoquantyl_parameters_script.m');
 if ~exist('rust', 'var'); rust = 0; end % older parameter scripts: track in MATLAB
 if ~exist('rustseg', 'var'); rustseg = 0; end % and segment in MATLAB
+if ~exist('btip', 'var'); btip = 0; end % and measure no bending
+if ~exist('bcrv', 'var'); bcrv = 0; end
 
 % Find the frames under path_to_data/tset: directly in it, or in folders any
 % number of levels below [first folder at each level], as .tif, .jpg or .png
@@ -327,6 +329,52 @@ if sav
 end
 
 %%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
+%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%% Bending %%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
+%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
+%% Tip angle and curvature from the midlines [Rust tool, hq bending]
+% Every seedling with midlines, tracked or not; iex stays out of the averages
+BEND = [];
+if btip || bcrv
+    steps = markStep(steps, 'Bending [Rust]', tall);
+    tb    = tic;
+    fprintf('\n%s\nBending: tip angle (%d) | curvature (%d)\n%s\n', ...
+        sprA, btip, bcrv, sprB);
+    BMIDS = arrayfun(@(x) x.m, GMAPS{1}, 'UniformOutput', 0);
+    bnms  = arrayfun(@(g,s) sprintf('%s seedling %d', g{1}, s), ...
+        gnms, sidxs, 'UniformOutput', 0);
+    try
+        BEND = hqBendingRust(BMIDS, pix_per_mm, 'tip_angle', btip, ...
+            'curvature', bcrv, 'skip_mm', bskp, 'length_mm', blen, ...
+            'positive', bpos, 'smooth_mm', bsmth, 'smooth_frames', bfrm, ...
+            'points', bpts, 'exclude', iex, 'frm_per_hr', frm_per_hr, ...
+            'names', bnms);
+        BEND.experiment = enm;
+        BEND.genotype   = gnms{1};
+        BEND.seedlings  = sidxs;
+        if btip
+            ta = BEND.tip_angle.mean;
+            fprintf(['Tip angle [mean of %d seedlings]: %.1f deg in the ' ...
+                'first frame, %.1f in the last\n'], numel(BEND.averaged), ...
+                ta(find(~isnan(ta), 1)), ta(find(~isnan(ta), 1, 'last')));
+        end
+        fprintf('%s\nDONE! Bending [%.02f sec]\n%s\n', sprB, toc(tb), sprA);
+    catch err
+        warning('HypoQuantyl:bending', 'Bending was not measured:\n%s', ...
+            err.message);
+        BEND = [];
+    end
+
+    % --------------------------- Save Bending ------------------------------- %
+    if sav && ~isempty(BEND)
+        bdir = pprintf(sprintf('%s/output/%s/bending', odir, edate));
+        if ~isfolder(bdir); mkdir(bdir); end
+        bnm  = pprintf(sprintf('%s/%s_bending_%s_%dgenotypes', ...
+            bdir, edate, enm, ngens));
+        save(bnm, '-v7.3', 'BEND');
+    end
+end
+
+%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
 %%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%% Analysis %%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
 %%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
 %% Store results into .csv files
@@ -347,7 +395,7 @@ steps = markStep(steps, 'Collecting results', tall);
 hqinn = load(pprintf(sprintf('%s/hqinputs', odir)));
 HQ    = struct('inputs', hqinn, 'models', hqmod, ...
     'preprocessing', ex, 'segmentation', GSEGS, 'remapping', GMAPS, ...
-    'tracking', TRACK);
+    'tracking', TRACK, 'bending', BEND);
 
 printTimes(steps, tall);
 end

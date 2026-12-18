@@ -16,7 +16,7 @@ parts plug into the MATLAB pipeline.
 | Finding seedlings, cropping | `imagePreprocessor`, `Experiment`/`Genotype`/`Seedling`/`Hypocotyl` classes | **done** (`src/prep.rs`); boxes, crops and masks match MATLAB exactly on the reference frames |
 | Flip fix, remapping onto the frame | `HypoQuantyl.m`, `flipSegmentation.m`, `getDomainInputs_remote.m` | **done** (`src/flipfix.rs`, `src/remap.rs`); remapping within 4e-13 px |
 | The whole pipeline without MATLAB | `HypoQuantyl.m`, `show_results.m` | **done**: `hq run` (`src/pipeline.rs`, `src/output.rs`, `src/plot.rs`) |
-| Bending: tip angle and curvature | new, not in MATLAB | **new** (`src/bending.rs`): in `hq run`, and `hq bending` for MATLAB |
+| Bending: tip angle and curvature | new, not in MATLAB before | **new** (`src/bending.rs`): in `hq run`, and in HypoQuantyl.m through `hq bending` [`hqBendingRust.m`] |
 
 Tracking was done first because it takes most of the run time, and it does
 not need the trained models from `HQ.mat`.
@@ -71,6 +71,31 @@ extra core costs almost no memory (threads share it, unlike MATLAB workers).
 
 To undo: set `rust = 0;`. To remove the tool, delete the folder
 `rust/private`.
+
+### Bending in HypoQuantyl.m
+
+HypoQuantyl.m measures the tip angle and curvature [see "Bending" under
+`hq run` below] after tracking, with the same Rust code, whether `rust` is 1
+or 0: `hqBendingRust.m` [`helpers/tracking`] writes the midlines to a job
+file, runs `hq bending` and reads the result back, as `hqTrackRust.m` does
+for tracking. It takes well under a second. The settings are in
+`hypoquantyl_parameters_script.m`:
+
+| Setting | Default | |
+|---|---|---|
+| `btip` | 1 | tip angle on [1] or off [0] |
+| `bcrv` | 1 | curvature on [1] or off [0] |
+| `bskp`, `blen` | 0.5, 0.5 | the straight part below the hook: starts `bskp` mm below the apex, `blen` mm long |
+| `bpos` | `'right'` | side of the image that counts as positive |
+| `bsmth` | 0.1 | smoothing along the midline before the curvature [mm] |
+| `bfrm` | 1 | curvature smoothing over frames [1: none] |
+| `bpts` | 200 | points along the midline in the curvature maps |
+
+With `sav = 1` the result is saved as `BEND` in
+`<odir>/output/<date>/bending/<date>_bending_<experiment>_<N>genotypes.mat`,
+and `show_results` plots it next to velocity and REGR when it finds that
+file. `HQ.bending` holds it too. Parameter scripts without these settings
+measure no bending.
 
 ### Segmentation (experimental)
 
@@ -258,6 +283,34 @@ column by column; `offset` counts values, not bytes. `flp` forces a direction
 [`true`: flipped], `null` compares both. `result.json` gives, per frame, the
 upper result [`to_flip`, `init`, `opt`, `flp`, each with `z`, `c`, `m`, `b`,
 `g`] and the lower `c` and `m`, or an `error`.
+
+Bending [tip angle and curvature, as in `hq run`]:
+
+```bash
+private/target/release/hq bending job.json result.json
+```
+
+```json
+{
+  "pix_per_mm": 184.5,
+  "params": {"tip_angle": true, "curvature": true, "skip_mm": 0.5,
+             "length_mm": 0.5, "positive": "right", "smooth_mm": 0.1,
+             "smooth_frames": 1, "points": 200},
+  "seedlings": [
+    {"name": "cry1 seedling 1", "exclude": false,
+     "midlines": [[[x, y], [x, y], ...], [], ...]}
+  ]
+}
+```
+
+Midlines run from the base to the apex [HypoQuantyl's order], in pixels; an
+empty list marks a frame without one. `params` may be left out [defaults].
+`result.json` gives `tip_angle` and `tip_angle_relative` [each `mean`, `sem`,
+`n` per frame], `curvature`, `curvature_sem` and `curvature_n` [`rows`,
+`cols` and `data` column by column: a row per `distance_mm`, a column per
+frame], and the same per seedling; NaN is written as `null`, which
+`jsondecode` reads back as NaN. In MATLAB, `hqBendingRust.m` does all of
+this [see "Bending in HypoQuantyl.m" above].
 
 ## Development
 
