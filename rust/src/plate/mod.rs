@@ -193,7 +193,7 @@ impl PlateConfig {
         let user: toml::Table = txt.parse().context("not a valid settings file")?;
         let known = toml::Table::try_from(PlateConfig::default())?;
         let mut bad = Vec::new();
-        crate::config::unknown_keys(&user, &known, "", &mut bad);
+        unknown_keys(&user, &known, "", &mut bad);
         if !bad.is_empty() {
             bail!(
                 "unknown setting(s): {} [see plate.example.toml for the names]",
@@ -458,6 +458,27 @@ pub fn run(cfg: &PlateConfig, log: &(dyn Fn(String) + Sync)) -> Result<PlateResu
         counts,
         previews,
     })
+}
+
+/// Keys of `user` that `known` lacks, as dotted paths.
+fn unknown_keys(
+    user: &toml::Table,
+    known: &toml::Table,
+    pre: &str,
+    out: &mut Vec<String>,
+) {
+    for (k, v) in user {
+        let path = format!("{pre}{k}");
+        match known.get(k) {
+            None => out.push(path),
+            Some(toml::Value::Table(kt)) => {
+                if let toml::Value::Table(ut) = v {
+                    unknown_keys(ut, kt, &format!("{path}."), out);
+                }
+            }
+            Some(_) => {}
+        }
+    }
 }
 
 #[cfg(test)]

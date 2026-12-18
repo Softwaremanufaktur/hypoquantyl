@@ -20,9 +20,7 @@
 
 use super::{PlateConfig, PlateResult, Use};
 use crate::bending::Series;
-use crate::kinematics::Units;
 use crate::matrix::Mat;
-use crate::output::{write_angle_csv, write_map_csv};
 use crate::plot::{figure, line_figure, Axes, Colors, LinePanel, Panel, Picture};
 use anyhow::{Context, Result};
 use serde_json::{json, Value};
@@ -354,10 +352,6 @@ pub fn write_all(cfg: &PlateConfig, r: &PlateResult) -> Result<PathBuf> {
 
     // Bending
     if let Some(b) = &r.bending {
-        let u = Units {
-            pix_per_mm: ppm,
-            frm_per_hr: hpf,
-        };
         let side = if b.params.sign().unwrap_or(1.0) > 0.0 {
             "right"
         } else {
@@ -382,8 +376,8 @@ pub fn write_all(cfg: &PlateConfig, r: &PlateResult) -> Result<PathBuf> {
                     })
                     .collect()
             };
-            write_angle_csv(&dir.join("tip_angle.csv"), abs, &per(false), &u)?;
-            write_angle_csv(&dir.join("tip_angle_relative.csv"), rel, &per(true), &u)?;
+            write_angle_csv(&dir.join("tip_angle.csv"), abs, &per(false), hpf)?;
+            write_angle_csv(&dir.join("tip_angle_relative.csv"), rel, &per(true), hpf)?;
             let others = |rel: bool| -> Vec<&[f64]> {
                 b.averaged
                     .iter()
@@ -483,4 +477,52 @@ pub fn write_all(cfg: &PlateConfig, r: &PlateResult) -> Result<PathBuf> {
         }))?,
     )?;
     Ok(dir)
+}
+
+/// A map: a row per distance from the apex, a column per time [hours].
+fn write_map_csv(path: &Path, m: &Mat, dist: &[f64], hours: &[f64]) -> Result<()> {
+    let mut s = String::from("distance_mm");
+    for h in hours {
+        write!(s, ",{h:.4}").unwrap();
+    }
+    s.push('\n');
+    for r in 0..m.rows {
+        write!(s, "{:.6}", dist[r]).unwrap();
+        for c in 0..m.cols {
+            write!(s, ",{:.8e}", m.get(r, c)).unwrap();
+        }
+        s.push('\n');
+    }
+    std::fs::write(path, s).with_context(|| format!("could not write {}", path.display()))
+}
+
+/// Tip angles per frame: mean, standard error, count, then each seedling.
+fn write_angle_csv(
+    path: &Path,
+    sr: &Series,
+    per: &[(usize, &[f64])],
+    hours_per_frame: f64,
+) -> Result<()> {
+    let mut s = String::from("frame,hours,mean_deg,sem_deg,n");
+    for (num, _) in per {
+        write!(s, ",seedling_{num}_deg").unwrap();
+    }
+    s.push('\n');
+    for f in 0..sr.mean.len() {
+        write!(
+            s,
+            "{},{:.4},{:.6},{:.6},{}",
+            f + 1,
+            f as f64 * hours_per_frame,
+            sr.mean[f],
+            sr.sem[f],
+            sr.n[f]
+        )
+        .unwrap();
+        for (_, v) in per {
+            write!(s, ",{:.6}", v.get(f).copied().unwrap_or(f64::NAN)).unwrap();
+        }
+        s.push('\n');
+    }
+    std::fs::write(path, s).with_context(|| format!("could not write {}", path.display()))
 }

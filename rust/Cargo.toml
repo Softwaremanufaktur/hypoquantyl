@@ -2,7 +2,7 @@
 name = "hypoquantyl"
 version = "0.1.0"
 edition = "2021"
-description = "HypoQuantyl in Rust: hypocotyl growth kinematics without MATLAB (work in progress)"
+description = "Hypocotyl growth (velocity, REGR, fitted growth curves) and bending on whole plates photographed over time"
 license = "MIT"
 publish = false
 
@@ -19,7 +19,6 @@ ab_glyph = "0.2"
 anyhow = "1"
 flate2 = "1"
 image = { version = "0.25", default-features = false, features = ["png", "tiff", "jpeg", "bmp"] }
-matrixmultiply = "0.3"
 rayon = "1"
 serde = { version = "1", features = ["derive"] }
 serde_json = { version = "1", features = ["preserve_order"] }

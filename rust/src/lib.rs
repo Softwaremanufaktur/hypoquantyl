@@ -1,39 +1,15 @@
-//! HypoQuantyl in Rust.
+//! Hypocotyl growth and bending on whole plates, photographed over time.
 //!
-//! A port of the MATLAB pipeline, part by part. Done so far: tracking of
-//! midline points between frames (`trackingWholeCurve.m` and the functions it
-//! calls). Each module names the MATLAB files it replaces.
-//!
-//! Results are close to MATLAB's but not bit-identical: MATLAB's
-//! `patternsearch` is closed source, so the optimizer here follows its
-//! documented defaults, and small differences in rounding can lead the search
-//! to a slightly different end point.
+//! [`plate`] finds the seedlings on each photo, follows them through the
+//! frames and measures velocity and REGR along the hypocotyl, the fitted
+//! growth curves, and the bending [`bending`]. Grew out of the Rust port of
+//! HypoQuantyl; the port of the original pipeline lives on the `rust` branch.
 
 pub mod bending;
-pub mod config;
-pub mod contour;
-pub mod curve;
-pub mod domain;
-pub mod flipfix;
-pub mod grid;
 pub mod image;
-pub mod io;
-pub mod kinematics;
-pub mod lower;
 pub mod matlab;
 pub mod matrix;
-pub mod midline;
-pub mod models;
-pub mod morph;
-pub mod nets;
 pub mod optim;
-pub mod output;
-pub mod pipeline;
 pub mod plate;
 pub mod plot;
-pub mod prep;
-pub mod remap;
-pub mod segment;
 pub mod tiff;
-pub mod tracking;
-pub mod upper;
