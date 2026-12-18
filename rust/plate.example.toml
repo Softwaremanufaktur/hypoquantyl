@@ -4,10 +4,11 @@
 # Every setting below shows its default; delete the ones you do not change.
 # Relative paths are relative to this file.
 #
-# Run 1: leave select and exclude empty. overview.png in the output folder
-# shows every seedling found, with its number. Run 2 [optional]: pick
-# seedlings by number with select [only these] or exclude [all but these].
-# The same images and [detection] settings always give the same numbers.
+# Run 1: leave select, exclude and [groups] empty. overview.png in the
+# output folder shows every seedling found, with its number. Run 2: pick
+# seedlings by number with select [only these], exclude [all but these]
+# and [groups] [e.g. one per genotype]. The same images and [detection]
+# and [tracking] settings always give the same numbers.
 
 [data]
 images = ""                 # folder with the frames, one photo per time point [name order]

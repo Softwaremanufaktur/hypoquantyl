@@ -1,5 +1,0 @@
-# Build into rust/private/target instead of rust/target. MATLAB's genpath skips
-# folders named "private", so addpath(genpath(<HypoQuantyl folder>)) does not
-# add the hundreds of build folders to MATLAB's search path.
-[build]
-target-dir = "private/target"
