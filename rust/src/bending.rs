@@ -11,8 +11,7 @@
 //!   curvature summed over a stretch is the change of angle over it.
 //!
 //! Midlines run from the base to the apex [HypoQuantyl's order: the last
-//! point is the apex], in pixels. Nothing here needs the images, so MATLAB
-//! can call the same code through `hq bending` [`BendingJob`].
+//! point is the apex], in pixels.
 
 use crate::matrix::Mat;
 use anyhow::{bail, Result};
@@ -443,60 +442,6 @@ pub fn analyse(
         out.curvature_n = Some(n);
     }
     Ok(out)
-}
-
-/// `hq bending` input: the midlines of each seedling, frame by frame [an
-/// empty list where a frame has none]. MATLAB's `jsonencode` writes it.
-#[derive(Debug, Deserialize, Serialize)]
-pub struct BendingJob {
-    #[serde(default)]
-    pub params: BendingParams,
-    pub pix_per_mm: f64,
-    pub seedlings: Vec<BendingSeedlingInput>,
-}
-
-#[derive(Debug, Deserialize, Serialize)]
-pub struct BendingSeedlingInput {
-    #[serde(default)]
-    pub name: String,
-    /// Leave this seedling out of the averages
-    #[serde(default)]
-    pub exclude: bool,
-    /// Midline of each frame: a list of [x , y] points, base to apex
-    pub midlines: Vec<Vec<[f64; 2]>>,
-}
-
-/// `hq bending` output. Matrices are `{rows, cols, data}` with the values
-/// column by column, as in `hq track` [MATLAB: `reshape(data, rows, cols)`];
-/// NaN becomes null, which jsondecode reads as NaN in a numeric array.
-pub fn job_output(job: &BendingJob, b: &Bending) -> serde_json::Value {
-    use serde_json::json;
-    let seedlings: Vec<_> = job
-        .seedlings
-        .iter()
-        .zip(&b.seedlings)
-        .map(|(i, s)| {
-            json!({
-                "name": i.name,
-                "tip_angle": s.tip_angle,
-                "tip_angle_relative": s.tip_angle_relative,
-                "curvature": s.curvature,
-            })
-        })
-        .collect();
-    json!({
-        "version": 1,
-        "about": "tip angles [degrees from straight up, + towards params.positive], a value per frame; curvature [degrees per mm, a row per distance from the apex (distance_mm), a column per frame; rows, cols, data column by column]; averaged: seedlings in the averages [from 1]",
-        "params": b.params,
-        "distance_mm": b.distance_mm(),
-        "averaged": b.averaged.iter().map(|i| i + 1).collect::<Vec<_>>(),
-        "tip_angle": b.tip_angle,
-        "tip_angle_relative": b.tip_angle_relative,
-        "curvature": b.curvature,
-        "curvature_sem": b.curvature_sem,
-        "curvature_n": b.curvature_n,
-        "seedlings": seedlings,
-    })
 }
 
 #[cfg(test)]

@@ -1,4 +1,4 @@
-# Settings for `hq plate`: hypocotyls on a whole plate, photographed over
+# Settings for `hq run`: hypocotyls on a whole plate, photographed over
 # time [e.g. a camera over a square plate, many seedlings per photo].
 #
 # Every setting below shows its default; delete the ones you do not change.
@@ -44,7 +44,7 @@ window_hours = 4.0          # time between the frames compared [hours]
 max_mm = 12.0               # how far down from the apex [mm]
 
 [bending]
-# As in hq.toml: tip angle and curvature from the midlines.
+# Tip angle and curvature from the midlines.
 tip_angle = true
 curvature = true
 skip_mm = 0.5        # the straight part starts this far below the apex...
@@ -53,6 +53,23 @@ positive = "right"   # angles and curvature are + towards this side of the image
 smooth_mm = 0.1      # smoothing along the midline before the curvature [0: none]
 smooth_frames = 1    # moving average of the curvature map over frames [1: none]
 points = 200         # points along the midline in the curvature maps
+
+[fit]
+# Fitted curves, for each analysed seedling and each group [see fits.csv]
+velocity = true      # HypoQuantyl's growth curve through the velocity along the hypocotyl:
+                     # v(x) = vmax (1 + exp(-k (x - x0)))^(-1/n); its slope is the REGR
+tip_angle = true     # sigmoid through the tip angle over time:
+                     # angle(t) = start + amplitude / (1 + exp(-(t - t_half) / width))
+apex_fraction = 1.0  # fitted velocity at the apex at most this x vmax [1: no limit;
+                     # HypoQuantyl used a small limit, but here the velocity is only
+                     # measured from ~0.7 mm below the detected tip]
+
+[groups]
+# Seedlings by number [as in overview.png], e.g. one group per genotype.
+# Each group gets mean curves and a fit through its mean curve. Seedlings in a group are analysed even when they would be left
+# out automatically; seedlings in no group are analysed as usual.
+# Col-0 = [3, 4, 5, 7]
+# phot1 = [15, 45, 46]
 
 [plot]
 regr_range = [0.0, 0.6]          # colour range of the REGR map [% / h]

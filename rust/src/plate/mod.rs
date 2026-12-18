@@ -1,18 +1,20 @@
-//! `hq plate`: hypocotyls on a whole plate, photographed over time.
+//! Hypocotyls on a whole plate, photographed over time [`hq run`].
 //!
 //! For photos where HypoQuantyl's models do not fit [many seedlings at low
 //! resolution, e.g. a camera over a square plate]: finds every hypocotyl
 //! in each frame [`detect`], follows them through the frames and numbers
 //! them [`track`], measures growth from the marks moving along each stem
-//! [`regr`], and the bending with [`crate::bending`].
+//! [`regr`], the bending with [`crate::bending`], and fits growth and
+//! bending curves per seedling and per group [`fit`].
 //!
 //! Run 1 analyses every seedling found and writes `overview.png` with
-//! their numbers; `select` and `exclude` then pick seedlings by number for
-//! the next run. The same images and detection settings give the same
-//! numbers.
+//! their numbers; `select`, `exclude` and `groups` then pick seedlings by
+//! number for the next run. The same images and detection settings give
+//! the same numbers.
 
 pub mod detect;
 pub mod filters;
+pub mod fit;
 pub mod output;
 pub mod regr;
 pub mod track;
@@ -32,7 +34,79 @@ pub struct PlateConfig {
     pub tracking: PlateTracking,
     pub growth: PlateGrowth,
     pub bending: BendingParams,
+    pub fit: PlateFit,
+    pub groups: Groups,
     pub plot: PlatePlot,
+}
+
+/// Fitted curves [see [`fit`]].
+#[derive(Clone, Debug, Serialize, Deserialize)]
+#[serde(default)]
+pub struct PlateFit {
+    /// Growth curve through each seedling's velocity along the hypocotyl
+    pub velocity: bool,
+    /// Bending curve through each seedling's tip angle over time
+    pub tip_angle: bool,
+    /// Largest fitted velocity at the apex [x vmax; 1: no limit]
+    pub apex_fraction: f64,
+}
+
+impl Default for PlateFit {
+    fn default() -> Self {
+        PlateFit {
+            velocity: true,
+            tip_angle: true,
+            apex_fraction: 1.0,
+        }
+    }
+}
+
+/// Named groups of seedling numbers [e.g. genotypes], in the order written.
+#[derive(Clone, Debug, Default)]
+pub struct Groups(pub Vec<(String, Vec<usize>)>);
+
+impl Serialize for Groups {
+    fn serialize<S: serde::Serializer>(&self, s: S) -> std::result::Result<S::Ok, S::Error> {
+        use serde::ser::SerializeMap;
+        let mut m = s.serialize_map(Some(self.0.len()))?;
+        for (k, v) in &self.0 {
+            m.serialize_entry(k, v)?;
+        }
+        m.end()
+    }
+}
+
+impl<'de> Deserialize<'de> for Groups {
+    fn deserialize<D: serde::Deserializer<'de>>(d: D) -> std::result::Result<Self, D::Error> {
+        struct V;
+        impl<'de> serde::de::Visitor<'de> for V {
+            type Value = Groups;
+            fn expecting(&self, f: &mut std::fmt::Formatter) -> std::fmt::Result {
+                f.write_str("group names with lists of seedling numbers, e.g. Col-0 = [3, 4, 5]")
+            }
+            fn visit_map<A: serde::de::MapAccess<'de>>(
+                self,
+                mut a: A,
+            ) -> std::result::Result<Groups, A::Error> {
+                let mut v = Vec::new();
+                while let Some((k, n)) = a.next_entry::<String, Vec<usize>>()? {
+                    v.push((k, n));
+                }
+                Ok(Groups(v))
+            }
+        }
+        d.deserialize_map(V)
+    }
+}
+
+impl Groups {
+    /// The group of seedling `n`, if any.
+    pub fn of(&self, n: usize) -> Option<&str> {
+        self.0
+            .iter()
+            .find(|(_, v)| v.contains(&n))
+            .map(|(k, _)| k.as_str())
+    }
 }
 
 #[derive(Clone, Debug, Serialize, Deserialize)]
@@ -171,7 +245,7 @@ impl Default for PlatePlot {
     }
 }
 
-/// The settings file `hq plate init` writes.
+/// The settings file `hq init` writes.
 pub const TEMPLATE: &str = include_str!("../../plate.example.toml");
 
 impl PlateConfig {
@@ -193,7 +267,10 @@ impl PlateConfig {
         let user: toml::Table = txt.parse().context("not a valid settings file")?;
         let known = toml::Table::try_from(PlateConfig::default())?;
         let mut bad = Vec::new();
-        unknown_keys(&user, &known, "", &mut bad);
+        // Group names are the user's own
+        let mut chk = user.clone();
+        chk.remove("groups");
+        unknown_keys(&chk, &known, "", &mut bad);
         if !bad.is_empty() {
             bail!(
                 "unknown setting(s): {} [see plate.example.toml for the names]",
@@ -216,6 +293,23 @@ impl PlateConfig {
         }
         if !(cfg.tracking.min_frames >= 0.0 && cfg.tracking.min_frames <= 1.0) {
             bail!("tracking.min_frames is a fraction of the frames [0 to 1]");
+        }
+        if !(cfg.fit.apex_fraction >= 0.0 && cfg.fit.apex_fraction <= 1.0) {
+            bail!("fit.apex_fraction is a fraction of vmax [0 to 1; 1: no limit]");
+        }
+        let mut seen = std::collections::HashMap::new();
+        for (name, v) in &cfg.groups.0 {
+            if name.trim().is_empty() || v.is_empty() {
+                bail!("groups: each group needs a name and at least one seedling number");
+            }
+            for &n in v {
+                if let Some(other) = seen.insert(n, name) {
+                    bail!("groups: seedling {n} is in both '{other}' and '{name}'");
+                }
+                if cfg.data.exclude.contains(&n) {
+                    bail!("groups: seedling {n} of '{name}' is also in data.exclude");
+                }
+            }
         }
         Ok(cfg)
     }
@@ -255,7 +349,7 @@ pub enum Use {
     NotSelected,
 }
 
-/// Everything `hq plate` found.
+/// Everything `hq run` found.
 pub struct PlateResult {
     pub frames: Vec<PathBuf>,
     pub tracks: Vec<track::Track>,
@@ -268,6 +362,123 @@ pub struct PlateResult {
     pub counts: Vec<(usize, usize)>,
     /// 8-bit previews at half size [frame index, width, height, pixels]
     pub previews: Vec<(usize, usize, usize, Vec<u8>)>,
+    pub fits: Fits,
+}
+
+/// Fitted curves.
+#[derive(Default)]
+pub struct Fits {
+    /// Per seedling [None: not analysed, too few points or switched off]
+    pub growth: Vec<Option<fit::Fit>>,
+    pub bending: Vec<Option<fit::Fit>>,
+    pub groups: Vec<GroupFit>,
+}
+
+/// A group's fits, through the mean curve of its seedlings.
+pub struct GroupFit {
+    pub name: String,
+    /// Seedlings [indexes into the tracks]
+    pub members: Vec<usize>,
+    pub growth: Option<fit::Fit>,
+    pub bending: Option<fit::Fit>,
+}
+
+/// Velocity [mm / h] of seedling `i` along `dist_mm`, if measured.
+fn velocity_of(growth: &[Option<regr::SeedlingGrowth>], i: usize) -> Option<&[f64]> {
+    growth[i].as_ref()?.velocity.as_deref()
+}
+
+fn fit_all(
+    cfg: &PlateConfig,
+    tracks: &[track::Track],
+    uses: &[Use],
+    growth: &[Option<regr::SeedlingGrowth>],
+    bending: Option<&crate::bending::Bending>,
+    s: &[f64],
+    nf: usize,
+) -> Fits {
+    let ppm = cfg.detection.pix_per_mm;
+    let dist: Vec<f64> = s.iter().map(|d| d / ppm).collect();
+    let hours: Vec<f64> = (0..nf)
+        .map(|f| f as f64 * cfg.data.hours_per_frame)
+        .collect();
+    let af = cfg.fit.apex_fraction;
+    let angle_of = |i: usize| -> Option<&[f64]> {
+        let b = bending?;
+        b.tip_angle.as_ref()?;
+        Some(&b.seedlings[i].tip_angle[..])
+    };
+    let n = tracks.len();
+    let per: Vec<(Option<fit::Fit>, Option<fit::Fit>)> = (0..n)
+        .into_par_iter()
+        .map(|i| {
+            if uses[i] != Use::Used {
+                return (None, None);
+            }
+            let g = cfg
+                .fit
+                .velocity
+                .then(|| velocity_of(growth, i).and_then(|v| fit::fit_growth(&dist, v, af)))
+                .flatten();
+            let b = cfg
+                .fit
+                .tip_angle
+                .then(|| angle_of(i).and_then(|a| fit::fit_bending(&hours, a)))
+                .flatten();
+            (g, b)
+        })
+        .collect();
+    let (gfit, bfit): (Vec<_>, Vec<_>) = per.into_iter().unzip();
+    let vel: Vec<Option<&[f64]>> = (0..n).map(|i| velocity_of(growth, i)).collect();
+    let ang: Vec<Option<&[f64]>> = (0..n).map(angle_of).collect();
+    let groups = cfg
+        .groups
+        .0
+        .par_iter()
+        .map(|(name, nums)| {
+            let members: Vec<usize> = nums
+                .iter()
+                .filter_map(|&k| tracks.iter().position(|t| t.number == k))
+                .collect();
+            // The group's mean curve [its seedlings share the distances and
+            // times, so this fit equals the one through all their points;
+            // R2 then says how well the curve fits the mean]
+            let pool = |get: &[Option<&[f64]>], x: &[f64]| {
+                let rows: Vec<&[f64]> = members.iter().filter_map(|&i| get[i]).collect();
+                if rows.is_empty() {
+                    return (Vec::new(), Vec::new());
+                }
+                (x.to_vec(), regr::mean_sem(&rows).0)
+            };
+            let growth = cfg
+                .fit
+                .velocity
+                .then(|| {
+                    let (x, y) = pool(&vel, &dist);
+                    fit::fit_growth(&x, &y, af)
+                })
+                .flatten();
+            let bending = cfg
+                .fit
+                .tip_angle
+                .then(|| {
+                    let (x, y) = pool(&ang, &hours);
+                    fit::fit_bending(&x, &y)
+                })
+                .flatten();
+            GroupFit {
+                name: name.clone(),
+                members,
+                growth,
+                bending,
+            }
+        })
+        .collect();
+    Fits {
+        growth: gfit,
+        bending: bfit,
+        groups,
+    }
 }
 
 /// 8-bit image at half size, stretched from the 1st to the 99.8th
@@ -335,6 +546,11 @@ pub fn run(cfg: &PlateConfig, log: &(dyn Fn(String) + Sync)) -> Result<PlateResu
     for &k in cfg.data.select.iter().chain(&cfg.data.exclude) {
         if k == 0 || k > maxn {
             bail!("seedling {k} in select / exclude does not exist [1 to {maxn}]");
+        }
+    }
+    for (name, v) in &cfg.groups.0 {
+        if let Some(k) = v.iter().find(|&&k| k == 0 || k > maxn) {
+            bail!("seedling {k} of group '{name}' does not exist [1 to {maxn}]");
         }
     }
 
@@ -405,12 +621,14 @@ pub fn run(cfg: &PlateConfig, log: &(dyn Fn(String) + Sync)) -> Result<PlateResu
         .zip(&growth)
         .map(|(t, g)| {
             let n = t.number;
-            if cfg.data.exclude.contains(&n)
-                || (!cfg.data.select.is_empty() && !cfg.data.select.contains(&n))
-            {
+            // Picked by hand [select or a group]: used even when flagged
+            let picked = cfg.data.select.contains(&n) || cfg.groups.of(n).is_some();
+            if cfg.data.exclude.contains(&n) {
                 Use::NotSelected
+            } else if picked {
+                Use::Used
             } else if !cfg.data.select.is_empty() {
-                Use::Used // picked by hand: used even when flagged
+                Use::NotSelected
             } else {
                 match g.as_ref().map(|g| g.flag.clone()).filter(|f| !f.is_empty()) {
                     Some(f) => Use::Flagged(f),
@@ -447,7 +665,27 @@ pub fn run(cfg: &PlateConfig, log: &(dyn Fn(String) + Sync)) -> Result<PlateResu
         None
     };
 
+    // 7. Fitted curves: each analysed seedling, and each group [its mean
+    //    curve]
+    let fits = fit_all(cfg, &tracks, &uses, &growth, bending.as_ref(), &s, nf);
+    if !cfg.groups.0.is_empty() {
+        for g in &fits.groups {
+            log(format!(
+                "Group {}: {} seedlings{}{}",
+                g.name,
+                g.members.len(),
+                g.growth
+                    .as_ref()
+                    .map_or(String::new(), |f| format!(", growth curve R2 {:.2}", f.r2)),
+                g.bending
+                    .as_ref()
+                    .map_or(String::new(), |f| format!(", bending curve R2 {:.2}", f.r2)),
+            ));
+        }
+    }
+
     Ok(PlateResult {
+        fits,
         frames,
         tracks,
         uses,
@@ -461,12 +699,7 @@ pub fn run(cfg: &PlateConfig, log: &(dyn Fn(String) + Sync)) -> Result<PlateResu
 }
 
 /// Keys of `user` that `known` lacks, as dotted paths.
-fn unknown_keys(
-    user: &toml::Table,
-    known: &toml::Table,
-    pre: &str,
-    out: &mut Vec<String>,
-) {
+fn unknown_keys(user: &toml::Table, known: &toml::Table, pre: &str, out: &mut Vec<String>) {
     for (k, v) in user {
         let path = format!("{pre}{k}");
         match known.get(k) {

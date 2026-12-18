@@ -22,7 +22,7 @@ image = { version = "0.25", default-features = false, features = ["png", "tiff",
 rayon = "1"
 serde = { version = "1", features = ["derive"] }
 serde_json = { version = "1", features = ["preserve_order"] }
-toml = "0.8"
+toml = { version = "0.8", features = ["preserve_order"] }
 weezl = "0.1"
 
 [profile.release]

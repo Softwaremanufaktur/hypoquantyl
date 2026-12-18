@@ -119,4 +119,3 @@ fn run_plate(args: &[String]) -> Result<()> {
     );
     Ok(())
 }
-

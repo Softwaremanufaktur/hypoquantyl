@@ -1,4 +1,4 @@
-//! Image filters for `hq plate`, written to match the Python prototype
+//! Image filters for the plate analysis, written to match the Python prototype
 //! [scipy.ndimage and scikit-image]: Gaussian (derivative) filters, the Sato
 //! ridge filter, a vertical running median, labelling, hysteresis,
 //! hole filling, thinning and the longest path through a skeleton.

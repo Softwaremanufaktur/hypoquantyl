@@ -213,7 +213,7 @@ fn ticks(lo: f64, hi: f64, n: usize) -> Vec<f64> {
 
 /// Shortest label of a tick value.
 pub fn label(v: f64) -> String {
-    let s = format!("{:.2}", v);
+    let s = format!("{:.4}", v);
     let s = s.trim_end_matches('0').trim_end_matches('.');
     if s == "-0" {
         "0".into()
@@ -409,6 +409,8 @@ pub struct LinePanel<'a> {
     pub range: [f64; 2],
     /// Label of the x axis [values in `hours`; "" : "t (h)"]
     pub xlabel: String,
+    /// A fitted curve [drawn red, over the rest]
+    pub fit: Option<&'a [f64]>,
 }
 
 impl Canvas {
@@ -471,6 +473,7 @@ pub fn line_figure(panels: &[LinePanel], mark_hours: Option<f64>, path: &Path) -
         if !(hi > lo) {
             let mut vals: Vec<f64> = p.others.iter().flat_map(|o| o.iter().copied()).collect();
             vals.extend(p.mean.iter().zip(p.sem).flat_map(|(m, e)| [m - e, m + e]));
+            vals.extend(p.fit.unwrap_or(&[]).iter().copied());
             vals.push(0.0);
             lo = vals
                 .iter()
@@ -532,6 +535,9 @@ pub fn line_figure(panels: &[LinePanel], mark_hours: Option<f64>, path: &Path) -
             draw(&mut cv, o, 1.5, [150, 150, 150]);
         }
         draw(&mut cv, p.mean, 3.5, BLUE);
+        if let Some(f) = p.fit {
+            draw(&mut cv, f, 3.0, RED);
+        }
         cv.frame(x0 - 2, y0 - 2, x0 + wd + 2, y0 + ht + 2, 2, BLACK);
 
         // Ticks

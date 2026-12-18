@@ -1,4 +1,4 @@
-//! Files `hq plate` writes into the output folder:
+//! Files `hq run` writes into the output folder:
 //!
 //! - `overview.png`: first and last frame with every seedling's midline and
 //!   number [red: analysed, orange: left out automatically, grey: left out
@@ -14,10 +14,19 @@
 //!   `growth.png`, `regr_map.png`
 //! - bending: `tip_angle.csv`, `tip_angle_relative.csv`, `tip_angle.png`,
 //!   `curvature.csv`, `curvature_sem.csv`, `curvature.png`
-//! - `results.json`: settings and all numbers; `midlines.json`: the
-//!   midlines as an `hq bending` job [re-run the bending with other
-//!   settings without detecting again]
+//! - fits: `fits.csv` [a row per analysed seedling], `velocity_fit.csv`,
+//!   `regr_fit.csv`, `tip_angle_fit.csv` [the fitted curves], `fits/`
+//!   [a figure per seedling: data and fit]; with groups `groups.csv`,
+//!   `groups_velocity.csv`, `groups_regr.csv`, `groups_tip_angle.csv` and
+//!   `group_<name>.png`
+//! - `results.json`: settings and all numbers; `midlines.json`: every
+//!   seedling's midline per frame [x, y pixels, base to apex]
 
+use super::fit::{
+    bending_curve, bending_summary, growth_curve, growth_summary, BendingSummary, Fit,
+    GrowthSummary,
+};
+use super::regr::mean_sem;
 use super::{PlateConfig, PlateResult, Use};
 use crate::bending::Series;
 use crate::matrix::Mat;
@@ -173,7 +182,7 @@ pub fn write_all(cfg: &PlateConfig, r: &PlateResult) -> Result<PathBuf> {
 
     // Seedlings and lengths
     let mut s = String::from(
-        "seedling,use,reason,frames_found,apex_x_first,apex_y_first,apex_x_last,apex_y_last\n",
+        "seedling,group,use,reason,frames_found,apex_x_first,apex_y_first,apex_x_last,apex_y_last\n",
     );
     let mut seeds = Vec::new();
     for (t, u) in r.tracks.iter().zip(&r.uses) {
@@ -186,8 +195,9 @@ pub fn write_all(cfg: &PlateConfig, r: &PlateResult) -> Result<PathBuf> {
         };
         writeln!(
             s,
-            "{},{},{},{},{:.1},{:.1},{:.1},{:.1}",
+            "{},{},{},{},{},{:.1},{:.1},{:.1},{:.1}",
             t.number,
+            cfg.groups.of(t.number).map(clean).unwrap_or_default(),
             use_s,
             why,
             t.found(),
@@ -198,7 +208,7 @@ pub fn write_all(cfg: &PlateConfig, r: &PlateResult) -> Result<PathBuf> {
         )
         .unwrap();
         seeds.push(json!({
-            "number": t.number, "use": use_s, "reason": why, "frames_found": t.found(),
+            "number": t.number, "group": cfg.groups.of(t.number), "use": use_s, "reason": why, "frames_found": t.found(),
         }));
     }
     write(&dir.join("seedlings.csv"), &s)?;
@@ -220,7 +230,7 @@ pub fn write_all(cfg: &PlateConfig, r: &PlateResult) -> Result<PathBuf> {
     write(&dir.join("lengths.csv"), &s)?;
 
     let mut res = json!({
-        "about": "hq plate: hypocotyls on a whole plate. Seedling numbers as in overview.png. Points are [x, y] pixels of the frames.",
+        "about": "hq: hypocotyls on a whole plate. Seedling numbers as in overview.png. Points are [x, y] pixels of the frames.",
         "settings": cfg,
         "frames": r.frames.iter().map(|p| p.file_name().unwrap_or_default().to_string_lossy().into_owned()).collect::<Vec<_>>(),
         "hours": hours,
@@ -274,6 +284,7 @@ pub fn write_all(cfg: &PlateConfig, r: &PlateResult) -> Result<PathBuf> {
                         others: vr.clone(),
                         range: [0.0, 0.0],
                         xlabel: "distance from the apex (mm)".into(),
+                        fit: None,
                     },
                     LinePanel {
                         title: format!("REGR (% / h)\n{n} seedlings"),
@@ -284,6 +295,7 @@ pub fn write_all(cfg: &PlateConfig, r: &PlateResult) -> Result<PathBuf> {
                         others: rr.clone(),
                         range: [0.0, 0.0],
                         xlabel: "distance from the apex (mm)".into(),
+                        fit: None,
                     },
                 ],
                 None,
@@ -404,6 +416,7 @@ pub fn write_all(cfg: &PlateConfig, r: &PlateResult) -> Result<PathBuf> {
                         others: others(false),
                         range: cfg.plot.tip_angle_range,
                         xlabel: String::new(),
+                        fit: None,
                     },
                     LinePanel {
                         title: "Change since the first frame (deg)".into(),
@@ -414,6 +427,7 @@ pub fn write_all(cfg: &PlateConfig, r: &PlateResult) -> Result<PathBuf> {
                         others: others(true),
                         range: cfg.plot.tip_angle_range,
                         xlabel: String::new(),
+                        fit: None,
                     },
                 ],
                 None,
@@ -450,9 +464,10 @@ pub fn write_all(cfg: &PlateConfig, r: &PlateResult) -> Result<PathBuf> {
         }
         res["bending"] = bj;
     }
+    write_fits(cfg, r, &dir, &mut res)?;
     write(&dir.join("results.json"), &serde_json::to_string(&res)?)?;
 
-    // Midlines as an hq bending job [x, y; base to apex; 0.1 pixel]
+    // Midlines of every seedling and frame [x, y; base to apex; 0.1 pixel]
     let r1 = |v: f64| (v * 10.0).round() / 10.0;
     let mids: Vec<Value> = r
         .tracks
@@ -525,4 +540,408 @@ fn write_angle_csv(
         s.push('\n');
     }
     std::fs::write(path, s).with_context(|| format!("could not write {}", path.display()))
+}
+
+/// Make a name safe for a file name or a CSV column.
+fn clean(name: &str) -> String {
+    let s: String = name
+        .trim()
+        .chars()
+        .map(|c| {
+            if c.is_alphanumeric() || "-_.".contains(c) {
+                c
+            } else {
+                '_'
+            }
+        })
+        .collect();
+    if s.is_empty() {
+        "group".into()
+    } else {
+        s
+    }
+}
+
+const GROWTH_COLS: &str =
+    "vmax_mm_h,k_per_mm,x0_mm,n,regr_peak_pct_h,regr_peak_at_mm,growth_zone_95_mm,growth_r2";
+const BENDING_COLS: &str = "angle_start_deg,angle_end_deg,amplitude_deg,t_half_h,width_h,max_rate_deg_h,t_10_90_h,bending_r2";
+
+fn growth_vals(s: Option<&GrowthSummary>) -> [f64; 8] {
+    s.map_or([f64::NAN; 8], |s| {
+        [
+            s.vmax,
+            s.k,
+            s.x0,
+            s.n,
+            s.regr_peak,
+            s.regr_peak_at,
+            s.zone_95,
+            s.r2,
+        ]
+    })
+}
+
+fn bending_vals(s: Option<&BendingSummary>) -> [f64; 8] {
+    s.map_or([f64::NAN; 8], |s| {
+        [
+            s.angle_start,
+            s.angle_end,
+            s.amplitude,
+            s.t_half,
+            s.width,
+            s.max_rate,
+            s.t_10_90,
+            s.r2,
+        ]
+    })
+}
+
+fn push_vals(s: &mut String, v: &[f64]) {
+    for x in v {
+        write!(s, ",{x:.6}").unwrap();
+    }
+}
+
+/// Mean and standard error of each column over the rows [finite values].
+fn col_mean_sem<const N: usize>(rows: &[[f64; N]]) -> ([f64; N], [f64; N]) {
+    let r: Vec<&[f64]> = rows.iter().map(|r| &r[..]).collect();
+    if r.is_empty() {
+        return ([f64::NAN; N], [f64::NAN; N]);
+    }
+    let (m, e, _) = mean_sem(&r);
+    (std::array::from_fn(|i| m[i]), std::array::from_fn(|i| e[i]))
+}
+
+/// Fitted REGR [% / h] of a growth curve at the distances.
+fn regr_curve(p: &[f64; 4], dist: &[f64]) -> Vec<f64> {
+    let h = 1e-4;
+    dist.iter()
+        .map(|&x| (growth_curve(x + h, p) - growth_curve(x - h, p)) / (2.0 * h) * 100.0)
+        .collect()
+}
+
+/// Fits per seedling and per group: tables, curves, figures and the `fits`
+/// part of results.json.
+fn write_fits(cfg: &PlateConfig, r: &PlateResult, dir: &Path, res: &mut Value) -> Result<()> {
+    let f = &r.fits;
+    if !cfg.fit.velocity && !cfg.fit.tip_angle {
+        return Ok(());
+    }
+    let ppm = cfg.detection.pix_per_mm;
+    let hpf = cfg.data.hours_per_frame;
+    let nf = r.frames.len();
+    let hours: Vec<f64> = (0..nf).map(|k| k as f64 * hpf).collect();
+    let dist: Vec<f64> = r.distances_px.iter().map(|d| d / ppm).collect();
+    let max_mm = cfg.growth.max_mm;
+    let used: Vec<usize> = (0..r.tracks.len())
+        .filter(|&i| r.uses[i] == Use::Used)
+        .collect();
+    let num = |i: usize| r.tracks[i].number;
+    let vel = |i: usize| -> Option<&[f64]> { r.growth[i].as_ref()?.velocity.as_deref() };
+    let rg = |i: usize| -> Option<&[f64]> { r.growth[i].as_ref()?.regr.as_deref() };
+    let ang = |i: usize| -> Option<&[f64]> {
+        let b = r.bending.as_ref()?;
+        b.tip_angle.as_ref()?;
+        Some(&b.seedlings[i].tip_angle[..])
+    };
+    let from_mm = dist.first().copied().unwrap_or(0.0);
+    let gs = |x: &Option<Fit>| x.as_ref().map(|x| growth_summary(x, from_mm, max_mm));
+    let bs = |x: &Option<Fit>| x.as_ref().map(bending_summary);
+
+    // fits.csv: a row per analysed seedling
+    let mut s = format!("seedling,group,{GROWTH_COLS},{BENDING_COLS}\n");
+    let mut js = Vec::new();
+    for &i in &used {
+        let (g, b) = (gs(&f.growth[i]), bs(&f.bending[i]));
+        write!(
+            s,
+            "{},{}",
+            num(i),
+            cfg.groups.of(num(i)).map(clean).unwrap_or_default()
+        )
+        .unwrap();
+        push_vals(&mut s, &growth_vals(g.as_ref()));
+        push_vals(&mut s, &bending_vals(b.as_ref()));
+        s.push('\n');
+        js.push(json!({"seedling": num(i), "group": cfg.groups.of(num(i)), "growth": g, "bending": b,
+            "growth_params": f.growth[i].as_ref().map(|x| x.params), "bending_params": f.bending[i].as_ref().map(|x| x.params)}));
+    }
+    write(&dir.join("fits.csv"), &s)?;
+
+    // Fitted curves of each seedling and group
+    let fitted_g: Vec<(String, [f64; 4])> = used
+        .iter()
+        .filter_map(|&i| {
+            f.growth[i]
+                .as_ref()
+                .map(|x| (format!("seedling_{}", num(i)), x.params))
+        })
+        .chain(f.groups.iter().filter_map(|g| {
+            g.growth
+                .as_ref()
+                .map(|x| (format!("group_{}", clean(&g.name)), x.params))
+        }))
+        .collect();
+    let fitted_b: Vec<(String, [f64; 4])> = used
+        .iter()
+        .filter_map(|&i| {
+            f.bending[i]
+                .as_ref()
+                .map(|x| (format!("seedling_{}", num(i)), x.params))
+        })
+        .chain(f.groups.iter().filter_map(|g| {
+            g.bending
+                .as_ref()
+                .map(|x| (format!("group_{}", clean(&g.name)), x.params))
+        }))
+        .collect();
+    if !fitted_g.is_empty() {
+        for (file, regr) in [("velocity_fit.csv", false), ("regr_fit.csv", true)] {
+            let mut s = String::from("distance_mm");
+            for (n, _) in &fitted_g {
+                write!(s, ",{n}").unwrap();
+            }
+            s.push('\n');
+            let cols: Vec<Vec<f64>> = fitted_g
+                .iter()
+                .map(|(_, p)| {
+                    if regr {
+                        regr_curve(p, &dist)
+                    } else {
+                        dist.iter().map(|&x| growth_curve(x, p)).collect()
+                    }
+                })
+                .collect();
+            for (k, x) in dist.iter().enumerate() {
+                write!(s, "{x:.4}").unwrap();
+                for c in &cols {
+                    write!(s, ",{:.6e}", c[k]).unwrap();
+                }
+                s.push('\n');
+            }
+            write(&dir.join(file), &s)?;
+        }
+    }
+    if !fitted_b.is_empty() {
+        let mut s = String::from("frame,hours");
+        for (n, _) in &fitted_b {
+            write!(s, ",{n}").unwrap();
+        }
+        s.push('\n');
+        for (k, t) in hours.iter().enumerate() {
+            write!(s, "{},{t:.4}", k + 1).unwrap();
+            for (_, p) in &fitted_b {
+                write!(s, ",{:.6}", bending_curve(*t, p)).unwrap();
+            }
+            s.push('\n');
+        }
+        write(&dir.join("tip_angle_fit.csv"), &s)?;
+    }
+
+    // One figure per analysed seedling: its data and fits
+    let fd = dir.join("fits");
+    std::fs::create_dir_all(&fd)?;
+    for &i in &used {
+        let gfit: Option<Vec<f64>> = f.growth[i]
+            .as_ref()
+            .map(|x| dist.iter().map(|&d| growth_curve(d, &x.params)).collect());
+        let bfit: Option<Vec<f64>> = f.bending[i]
+            .as_ref()
+            .map(|x| hours.iter().map(|&t| bending_curve(t, &x.params)).collect());
+        let zd = vec![0.0; dist.len()];
+        let zh = vec![0.0; nf];
+        let mut panels = Vec::new();
+        if let (Some(v), Some(gf)) = (vel(i), gfit.as_deref()) {
+            let x = f.growth[i].as_ref().unwrap();
+            panels.push(LinePanel {
+                title: format!("Seedling {}: velocity (mm / h)\nfit R2 {:.2}", num(i), x.r2),
+                ylabel: "mm / h".into(),
+                hours: &dist,
+                mean: v,
+                sem: &zd,
+                others: Vec::new(),
+                range: [0.0, 0.0],
+                xlabel: "distance from the apex (mm)".into(),
+                fit: Some(gf),
+            });
+        }
+        if let (Some(a), Some(bf)) = (ang(i), bfit.as_deref()) {
+            let x = f.bending[i].as_ref().unwrap();
+            panels.push(LinePanel {
+                title: format!("Seedling {}: tip angle (deg)\nfit R2 {:.2}", num(i), x.r2),
+                ylabel: "angle (deg)".into(),
+                hours: &hours,
+                mean: a,
+                sem: &zh,
+                others: Vec::new(),
+                range: cfg.plot.tip_angle_range,
+                xlabel: String::new(),
+                fit: Some(bf),
+            });
+        }
+        if !panels.is_empty() {
+            line_figure(&panels, None, &fd.join(format!("seedling_{}.png", num(i))))?;
+        }
+    }
+
+    // Groups
+    if f.groups.is_empty() {
+        res["fits"] = json!({"seedlings": js});
+        return Ok(());
+    }
+    let mut s = format!("group,kind,seedlings_n,seedlings,{GROWTH_COLS},{BENDING_COLS}\n");
+    let mut jg = Vec::new();
+    let mut cv = String::from("distance_mm");
+    let mut cr = String::from("distance_mm");
+    let mut ca = String::from("frame,hours");
+    let mut cvd: Vec<Vec<f64>> = Vec::new();
+    let mut crd: Vec<Vec<f64>> = Vec::new();
+    let mut cad: Vec<Vec<f64>> = Vec::new();
+    for g in &f.groups {
+        let name = clean(&g.name);
+        let list: Vec<String> = g.members.iter().map(|&i| num(i).to_string()).collect();
+        let rows_g: Vec<[f64; 8]> = g
+            .members
+            .iter()
+            .filter_map(|&i| gs(&f.growth[i]))
+            .map(|x| growth_vals(Some(&x)))
+            .collect();
+        let rows_b: Vec<[f64; 8]> = g
+            .members
+            .iter()
+            .filter_map(|&i| bs(&f.bending[i]))
+            .map(|x| bending_vals(Some(&x)))
+            .collect();
+        let (gm, ge) = col_mean_sem(&rows_g);
+        let (bm, be) = col_mean_sem(&rows_b);
+        let (pg, pb) = (gs(&g.growth), bs(&g.bending));
+        for (kind, gv, bv) in [
+            (
+                "fit of the mean curve",
+                growth_vals(pg.as_ref()),
+                bending_vals(pb.as_ref()),
+            ),
+            ("mean of the seedling fits", gm, bm),
+            ("sem of the seedling fits", ge, be),
+        ] {
+            write!(s, "{name},{kind},{},{}", g.members.len(), list.join(" ")).unwrap();
+            push_vals(&mut s, &gv);
+            push_vals(&mut s, &bv);
+            s.push('\n');
+        }
+        jg.push(json!({"name": g.name, "seedlings": g.members.iter().map(|&i| num(i)).collect::<Vec<_>>(),
+            "growth": pg, "bending": pb, "growth_params": g.growth.as_ref().map(|x| x.params),
+            "bending_params": g.bending.as_ref().map(|x| x.params),
+            "growth_mean_of_seedlings": gm.to_vec(), "growth_sem_of_seedlings": ge.to_vec(),
+            "bending_mean_of_seedlings": bm.to_vec(), "bending_sem_of_seedlings": be.to_vec()}));
+
+        // Mean curves of the group with its fit
+        let mv: Vec<&[f64]> = g.members.iter().filter_map(|&i| vel(i)).collect();
+        let mr: Vec<&[f64]> = g.members.iter().filter_map(|&i| rg(i)).collect();
+        let ma: Vec<&[f64]> = g.members.iter().filter_map(|&i| ang(i)).collect();
+        let nan_d = vec![f64::NAN; dist.len()];
+        let nan_h = vec![f64::NAN; nf];
+        let ms = |rows: &[&[f64]], nan: &[f64]| {
+            if rows.is_empty() {
+                (nan.to_vec(), nan.to_vec(), vec![0.0; nan.len()])
+            } else {
+                mean_sem(rows)
+            }
+        };
+        let (vm, ve, vn) = ms(&mv, &nan_d);
+        let (rm, re, rn) = ms(&mr, &nan_d);
+        let (am, ae, an) = ms(&ma, &nan_h);
+        let vfit: Vec<f64> = g.growth.as_ref().map_or(nan_d.clone(), |x| {
+            dist.iter().map(|&d| growth_curve(d, &x.params)).collect()
+        });
+        let rfit: Vec<f64> = g
+            .growth
+            .as_ref()
+            .map_or(nan_d.clone(), |x| regr_curve(&x.params, &dist));
+        let afit: Vec<f64> = g.bending.as_ref().map_or(nan_h.clone(), |x| {
+            hours.iter().map(|&t| bending_curve(t, &x.params)).collect()
+        });
+        write!(cv, ",{name}_mean,{name}_sem,{name}_n,{name}_fit").unwrap();
+        write!(cr, ",{name}_mean,{name}_sem,{name}_n,{name}_fit").unwrap();
+        write!(ca, ",{name}_mean,{name}_sem,{name}_n,{name}_fit").unwrap();
+        cvd.extend([vm.clone(), ve.clone(), vn, vfit.clone()]);
+        crd.extend([rm.clone(), re.clone(), rn, rfit.clone()]);
+        cad.extend([am.clone(), ae.clone(), an, afit.clone()]);
+
+        let mut panels = Vec::new();
+        if !mv.is_empty() {
+            panels.push(LinePanel {
+                title: format!("{}: velocity (mm / h)\n{} seedlings", g.name, mv.len()),
+                ylabel: "mm / h".into(),
+                hours: &dist,
+                mean: &vm,
+                sem: &ve,
+                others: mv.clone(),
+                range: [0.0, 0.0],
+                xlabel: "distance from the apex (mm)".into(),
+                fit: g.growth.is_some().then_some(&vfit[..]),
+            });
+        }
+        if !mr.is_empty() {
+            panels.push(LinePanel {
+                title: format!("{}: REGR (% / h)\n{} seedlings", g.name, mr.len()),
+                ylabel: "% / h".into(),
+                hours: &dist,
+                mean: &rm,
+                sem: &re,
+                others: mr.clone(),
+                range: [0.0, 0.0],
+                xlabel: "distance from the apex (mm)".into(),
+                fit: g.growth.is_some().then_some(&rfit[..]),
+            });
+        }
+        if !ma.is_empty() {
+            panels.push(LinePanel {
+                title: format!("{}: tip angle (deg)\n{} seedlings", g.name, ma.len()),
+                ylabel: "angle (deg)".into(),
+                hours: &hours,
+                mean: &am,
+                sem: &ae,
+                others: ma.clone(),
+                range: cfg.plot.tip_angle_range,
+                xlabel: String::new(),
+                fit: g.bending.is_some().then_some(&afit[..]),
+            });
+        }
+        if !panels.is_empty() {
+            line_figure(&panels, None, &dir.join(format!("group_{name}.png")))?;
+        }
+    }
+    write(&dir.join("groups.csv"), &s)?;
+    let table = |head: String, x: Vec<String>, cols: &[Vec<f64>]| {
+        let mut s = head;
+        s.push('\n');
+        for (k, xv) in x.iter().enumerate() {
+            s.push_str(xv);
+            for c in cols {
+                write!(s, ",{:.6e}", c[k]).unwrap();
+            }
+            s.push('\n');
+        }
+        s
+    };
+    let xd: Vec<String> = dist.iter().map(|x| format!("{x:.4}")).collect();
+    let xh: Vec<String> = hours
+        .iter()
+        .enumerate()
+        .map(|(k, t)| format!("{},{t:.4}", k + 1))
+        .collect();
+    if cfg.growth.regr {
+        write(
+            &dir.join("groups_velocity.csv"),
+            &table(cv, xd.clone(), &cvd),
+        )?;
+        write(&dir.join("groups_regr.csv"), &table(cr, xd, &crd))?;
+    }
+    if r.bending.as_ref().is_some_and(|b| b.tip_angle.is_some()) {
+        write(&dir.join("groups_tip_angle.csv"), &table(ca, xh, &cad))?;
+    }
+    res["fits"] = json!({"seedlings": js, "groups": jg,
+        "about": "growth: v(x) = vmax (1 + exp(-k (x - x0)))^(-1/n), x mm from the apex, v mm / h. bending: angle(t) = angle_start + amplitude / (1 + exp(-(t - t_half) / width)), t hours, degrees. *_params: the fitted parameters in that order."});
+    Ok(())
 }
