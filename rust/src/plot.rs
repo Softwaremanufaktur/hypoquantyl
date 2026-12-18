@@ -639,6 +639,26 @@ impl Picture {
     }
 
     /// Text with its top left corner at (x, y), with a dark outline.
+    /// A dashed line through `pts`: dashes and gaps `dash` pixels long.
+    pub fn dashed(&mut self, pts: &[[f64; 2]], width: f64, c: [u8; 3], dash: f64) {
+        let mut s = 0.0; // length along the line
+        for w in pts.windows(2) {
+            let (a, b) = (w[0], w[1]);
+            let l = ((b[0] - a[0]).powi(2) + (b[1] - a[1]).powi(2)).sqrt();
+            let mut t = 0.0;
+            while t < l {
+                // to the next dash boundary or the end of the segment
+                let step = (dash - (s + t) % dash).min(l - t).max(1e-9);
+                if ((s + t) / dash).floor() as i64 % 2 == 0 {
+                    let p = |u: f64| (a[0] + (b[0] - a[0]) * u / l, a[1] + (b[1] - a[1]) * u / l);
+                    self.cv.line(p(t), p(t + step), width, c);
+                }
+                t += step;
+            }
+            s += l;
+        }
+    }
+
     pub fn label(&mut self, s: &str, x: f64, y: f64, size: f32, c: [u8; 3]) {
         for (dx, dy) in [(-2.0, 0.0), (2.0, 0.0), (0.0, -2.0), (0.0, 2.0)] {
             self.cv.text_rgb(

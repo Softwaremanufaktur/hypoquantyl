@@ -255,7 +255,9 @@ hq plate plate.toml
 1. Run once with `select = []` and `exclude = []`. `overview.png` shows
    the first and last frame with every seedling found and its number:
    red is analysed, orange is left out automatically [the reason is in
-   `seedlings.csv`], grey is left out by `select` / `exclude`.
+   `seedlings.csv`], grey is left out by `select` / `exclude`. A seedling
+   not found in that frame is drawn dashed, with its midline from the
+   nearest frame it was found in, so every number shows in both.
 2. If needed, run again with `select = [3, 4, 5, 7, 15, 45]` [only these]
    or `exclude = [12, 30]` [all but these]. Seedlings picked with `select`
    are analysed even when they would be left out automatically.
@@ -295,7 +297,7 @@ then cut at the bend.
 
 | file | content |
 |---|---|
-| `overview.png` | first and last frame, numbered midlines |
+| `overview.png` | first and last frame, numbered midlines [dashed: not found in that frame] |
 | `previews/` | every frame with its midlines [`previews = true`] |
 | `seedlings.csv` | number, used or not and why, frames found, apex position |
 | `lengths.csv` | midline length [mm] per seedling and frame |

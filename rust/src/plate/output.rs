@@ -2,7 +2,8 @@
 //!
 //! - `overview.png`: first and last frame with every seedling's midline and
 //!   number [red: analysed, orange: left out automatically, grey: left out
-//!   by `select` / `exclude`]; `previews/`: the same for every frame
+//!   by `select` / `exclude`; dashed: not found in that frame, drawn from
+//!   the nearest frame]; `previews/`: the same for every frame
 //!   [`previews = true`]
 //! - `seedlings.csv`: each seedling's number, use and reason, frames found
 //! - `lengths.csv`: length of the detected midline per frame [mm; the stem
@@ -53,16 +54,30 @@ fn write(path: &Path, s: &str) -> Result<()> {
     std::fs::write(path, s).with_context(|| format!("could not write {}", path.display()))
 }
 
-/// Draw one frame's midlines and numbers at (x0, 0) of the picture.
+/// Draw one frame's midlines and numbers at (x0, 0) of the picture. A
+/// seedling not found in this frame is drawn dashed, with its midline from
+/// the nearest frame it was found in.
 fn draw_frame(pic: &mut Picture, r: &PlateResult, f: usize, x0: f64, hpf: f64) {
+    let nf = r.frames.len();
     for (t, u) in r.tracks.iter().zip(&r.uses) {
-        if let Some(d) = &t.frames[f] {
+        let found = t.frames[f].as_ref();
+        let near = found.or_else(|| {
+            (1..nf).find_map(|k| {
+                let before = f.checked_sub(k).and_then(|i| t.frames[i].as_ref());
+                before.or_else(|| t.frames.get(f + k).and_then(|d| d.as_ref()))
+            })
+        });
+        if let Some(d) = near {
             let pts: Vec<[f64; 2]> = d
                 .path
                 .iter()
                 .map(|q| [x0 + q[1] / 2.0, q[0] / 2.0])
                 .collect();
-            pic.polyline(&pts, 3.0, colour(u));
+            if found.is_some() {
+                pic.polyline(&pts, 3.0, colour(u));
+            } else {
+                pic.dashed(&pts, 3.0, colour(u), 8.0);
+            }
             pic.label(
                 &t.number.to_string(),
                 pts[0][0] + 6.0,
@@ -97,7 +112,7 @@ fn write_previews(cfg: &PlateConfig, r: &PlateResult, dir: &Path) -> Result<()> 
         draw_frame(&mut pic, r, 0, 0.0, hpf);
         draw_frame(&mut pic, r, nf - 1, (a.1 + gap) as f64, hpf);
         pic.label(
-            "red: analysed    orange: left out automatically [see seedlings.csv]    grey: left out by select / exclude",
+            "red: analysed    orange: left out automatically [see seedlings.csv]    grey: left out by select / exclude    dashed: not found in this frame [midline of the nearest frame]",
             20.0,
             (a.2.max(b.2) + 8) as f64,
             28.0,

@@ -221,6 +221,32 @@ pub fn extend(pa: &[[f64; 2]], gz: &Gray, thr: f64) -> Vec<[f64; 2]> {
 }
 
 /// Every candidate of one frame, the rejected ones marked.
+/// Split a piece that is no line with the first of `levels` [ridge
+/// thresholds, ascending]: line-shaped parts are kept, the others are split
+/// again with the next level.
+fn split_stricter(reg: &Region, r: &Gray, levels: &[f32], out: &mut Vec<Region>) {
+    let Some((&t, rest)) = levels.split_first() else {
+        return;
+    };
+    let sub: Vec<bool> = (0..reg.h * reg.w)
+        .map(|i| {
+            let (y, x) = (i / reg.w, i % reg.w);
+            reg.mask[i] && r.d[(reg.y0 + y) * r.w + reg.x0 + x] > t
+        })
+        .collect();
+    let sub = remove_small(&sub, reg.w, reg.h, 150);
+    let (sl, sn) = label(&sub, reg.w, reg.h, true);
+    for mut s in regions(&sl, sn, reg.w) {
+        s.y0 += reg.y0;
+        s.x0 += reg.x0;
+        if s.major >= 2.5 * s.minor {
+            out.push(s);
+        } else {
+            split_stricter(&s, r, rest, out);
+        }
+    }
+}
+
 pub fn detect(g0: &Gray, p: &PlateParams) -> Vec<Detection> {
     let g = destripe(g0, 2001, 8);
     let mut hz = half(&g);
@@ -234,6 +260,12 @@ pub fn detect(g0: &Gray, p: &PlateParams) -> Vec<Detection> {
     let (lab, n) = label(&bw, rw, rh, true);
     let strict_raw: Vec<bool> = r.d.iter().map(|&v| v > hi).collect();
     let strict = remove_small(&strict_raw, rw, rh, 150);
+    // Stricter ridge thresholds for pieces that still are no line
+    let stricter: Vec<f32> = [1.0, 2.0, 2.5]
+        .iter()
+        .map(|d| p.ridge_percentile + d * (100.0 - p.ridge_percentile) / 3.0)
+        .map(|q| percentile(&r.d, q))
+        .collect();
 
     // Candidates [regions with their box offset in the half image]
     let mut regs: Vec<Region> = Vec::new();
@@ -253,7 +285,13 @@ pub fn detect(g0: &Gray, p: &PlateParams) -> Vec<Detection> {
         for mut s in regions(&sl, sn, reg.w) {
             s.y0 += reg.y0;
             s.x0 += reg.x0;
-            regs.push(s);
+            if s.major >= 2.5 * s.minor {
+                regs.push(s);
+            } else {
+                // Still not a line [a seedling glued to grain, e.g. in
+                // brightened, noisy parts]: split again, stricter each time
+                split_stricter(&s, &r, &stricter, &mut regs);
+            }
         }
     }
     regs.retain(|r| r.major >= 40.0 && r.major >= 2.5 * r.minor);
