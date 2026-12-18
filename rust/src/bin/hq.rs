@@ -132,6 +132,12 @@ fn run_all(args: &[String]) -> Result<()> {
     println!("Settings: {}", cfg_path.display());
     println!("Images:   {}", dir.display());
     println!("Output:   {}", cfg.data.output.display());
+    let onoff = |b: bool| if b { "on" } else { "off" };
+    println!(
+        "Bending:  tip angle {} | curvature {}",
+        onoff(cfg.bending.tip_angle),
+        onoff(cfg.bending.curvature)
+    );
     println!(
         "Genotypes: {} | {} threads",
         gens.iter()
