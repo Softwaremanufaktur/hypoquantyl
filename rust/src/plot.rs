@@ -1,6 +1,6 @@
-//! The velocity and REGR figure of show_results.m [showTrackingProcessing]
-//! as a PNG: two maps side by side, distance from the apex down, time
-//! across, jet colours.
+//! Figures as PNGs: maps [the velocity and REGR figure of show_results.m,
+//! showTrackingProcessing: distance from the apex down, time across, a
+//! colour bar each] and line charts over time [tip angles].
 
 use crate::matrix::Mat;
 use ab_glyph::{Font, FontRef, PxScale, ScaleFont};
@@ -13,6 +13,8 @@ type Rgb = [u8; 3];
 const BLACK: Rgb = [0, 0, 0];
 const WHITE: Rgb = [255, 255, 255];
 const RED: Rgb = [230, 0, 0];
+const GREY: Rgb = [190, 190, 190];
+const BLUE: Rgb = [0, 90, 200];
 
 struct Canvas {
     w: usize,
@@ -148,6 +150,37 @@ pub fn jet(t: f64) -> Rgb {
     [ch(3.0), ch(2.0), ch(1.0)]
 }
 
+/// Blue - white - red at t in [0, 1] [negative - zero - positive].
+pub fn diverging(t: f64) -> Rgb {
+    let t = if t.is_nan() { 0.5 } else { t.clamp(0.0, 1.0) };
+    let (a, b): (Rgb, Rgb) = if t < 0.5 {
+        ([33, 102, 172], WHITE)
+    } else {
+        (WHITE, [178, 24, 43])
+    };
+    let u = if t < 0.5 { t * 2.0 } else { t * 2.0 - 1.0 };
+    let mix = |k: usize| (a[k] as f64 + (b[k] as f64 - a[k] as f64) * u).round() as u8;
+    [mix(0), mix(1), mix(2)]
+}
+
+/// Colours of a map.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub enum Colors {
+    /// MATLAB's jet
+    Jet,
+    /// Blue - white - red, for signed values
+    Diverging,
+}
+
+impl Colors {
+    fn at(self, t: f64) -> Rgb {
+        match self {
+            Colors::Jet => jet(t),
+            Colors::Diverging => diverging(t),
+        }
+    }
+}
+
 /// Tick values: `n` values from lo to hi.
 fn ticks(lo: f64, hi: f64, n: usize) -> Vec<f64> {
     (0..n)
@@ -174,13 +207,16 @@ pub struct Panel<'a> {
     /// Colour range and number of colour bar ticks
     pub range: [f64; 2],
     pub nticks: usize,
+    pub colors: Colors,
 }
 
 /// Axes of the figure: length of the maps' first row to last [mm], hours
-/// per map column, and the frame [column, from 1] to mark [0: none].
+/// per map column and at the first column, and the frame [column, from 1]
+/// to mark [0: none].
 pub struct Axes {
     pub length_mm: f64,
     pub hours_per_column: f64,
+    pub first_column_hours: f64,
     pub mark_column: usize,
 }
 
@@ -214,7 +250,12 @@ pub fn figure(panels: &[Panel], ax: &Axes, path: &Path) -> Result<()> {
             for px in 0..side {
                 let c = ((px as f64 + 0.5) / side as f64 * cols as f64) as usize;
                 let v = p.map.get(r.min(rows - 1), c.min(cols - 1));
-                cv.put(x0 + px, y0 + py, jet((v - lo) / (hi - lo)));
+                let col = if v.is_nan() {
+                    GREY
+                } else {
+                    p.colors.at((v - lo) / (hi - lo))
+                };
+                cv.put(x0 + px, y0 + py, col);
             }
         }
         // Frame marker [fblu]
@@ -224,13 +265,14 @@ pub fn figure(panels: &[Panel], ax: &Axes, path: &Path) -> Result<()> {
         }
         cv.frame(x0 - 2, y0 - 2, x0 + side + 2, y0 + side + 2, 2, BLACK);
 
-        // Time ticks [h]: column j [from 1] is at j * hours_per_column
-        let total = cols as f64 * ax.hours_per_column;
-        let step = hour_step(total);
-        let mut t = step;
-        while t <= total + 1e-9 {
-            let c = t / ax.hours_per_column; // column, from 1
-            let x = x0 as f64 + (c - 0.5) / cols as f64 * side as f64;
+        // Time ticks [h]: column j [from 0] is at h0 + j * hours_per_column
+        let (h0, hpc) = (ax.first_column_hours, ax.hours_per_column);
+        let last = h0 + (cols as f64 - 1.0) * hpc;
+        let step = hour_step(last);
+        let mut t = ((h0 - hpc / 2.0) / step).ceil().max(0.0) * step;
+        while t <= last + 1e-9 {
+            let c = (t - h0) / hpc; // column, from 0
+            let x = x0 as f64 + (c + 0.5) / cols as f64 * side as f64;
             cv.rect(x as i64 - 1, y0 + side - 10, x as i64 + 1, y0 + side, BLACK);
             cv.text(
                 &label(t),
@@ -294,7 +336,7 @@ pub fn figure(panels: &[Panel], ax: &Axes, path: &Path) -> Result<()> {
         let bx = x0 + side + 24;
         for py in 0..side {
             let t = 1.0 - (py as f64 + 0.5) / side as f64;
-            cv.rect(bx, y0 + py, bx + bar, y0 + py + 1, jet(t));
+            cv.rect(bx, y0 + py, bx + bar, y0 + py + 1, p.colors.at(t));
         }
         cv.frame(bx - 1, y0 - 1, bx + bar + 1, y0 + side + 1, 1, BLACK);
         for v in ticks(lo, hi, p.nticks) {
@@ -315,6 +357,226 @@ pub fn figure(panels: &[Panel], ax: &Axes, path: &Path) -> Result<()> {
     cv.save(path)
 }
 
+/// A round tick step giving 4 to 8 ticks over `span`.
+fn nice_step(span: f64) -> f64 {
+    if !(span > 0.0) {
+        return 1.0;
+    }
+    let p = 10f64.powf((span / 8.0).log10().floor());
+    for m in [1.0, 2.0, 2.5, 5.0, 10.0, 20.0] {
+        if span / (m * p) <= 8.0 {
+            return m * p;
+        }
+    }
+    20.0 * p
+}
+
+/// One line chart of the figure: values over time.
+pub struct LinePanel<'a> {
+    pub title: String,
+    pub ylabel: String,
+    /// Hours of each value
+    pub hours: &'a [f64],
+    /// Mean and its standard error [drawn as a band]; NaN: no value
+    pub mean: &'a [f64],
+    pub sem: &'a [f64],
+    /// Thin grey lines [one per seedling]
+    pub others: Vec<&'a [f64]>,
+    /// y range [lo == hi: from the values]
+    pub range: [f64; 2],
+}
+
+impl Canvas {
+    /// Line `w` pixels wide, anti-aliased by covering it with discs.
+    fn line(&mut self, a: (f64, f64), b: (f64, f64), w: f64, c: Rgb) {
+        let len = ((b.0 - a.0).powi(2) + (b.1 - a.1).powi(2)).sqrt();
+        let n = (len * 2.0).ceil().max(1.0) as usize;
+        let r = w / 2.0;
+        let ri = r.ceil() as i64 + 1;
+        let mut done = std::collections::HashSet::new();
+        for i in 0..=n {
+            let t = i as f64 / n as f64;
+            let (x, y) = (a.0 + t * (b.0 - a.0), a.1 + t * (b.1 - a.1));
+            for py in (y.floor() as i64 - ri)..=(y.ceil() as i64 + ri) {
+                for px in (x.floor() as i64 - ri)..=(x.ceil() as i64 + ri) {
+                    let d = ((px as f64 + 0.5 - x).powi(2) + (py as f64 + 0.5 - y).powi(2)).sqrt();
+                    let cov = (r + 0.5 - d).clamp(0.0, 1.0) as f32;
+                    if cov > 0.0 && (cov >= 1.0 || !done.contains(&(px, py))) {
+                        if cov >= 1.0 {
+                            done.insert((px, py));
+                        }
+                        self.blend(px, py, c, cov);
+                    }
+                }
+            }
+        }
+    }
+}
+
+/// Line charts side by side, sharing the time axis; `mark_hours`: a red
+/// line at that time [blue light].
+pub fn line_figure(panels: &[LinePanel], mark_hours: Option<f64>, path: &Path) -> Result<()> {
+    let (wd, ht, top, left, gap) = (640i64, 480i64, 110i64, 130i64, 140i64);
+    let w = left + panels.len() as i64 * (wd + gap) - 60;
+    let h = top + ht + 110;
+    let mut cv = Canvas::new(w as usize, h as usize)?;
+    let fs = 22.0;
+    for (pi, p) in panels.iter().enumerate() {
+        let x0 = left + pi as i64 * (wd + gap);
+        let y0 = top;
+        let fin = |v: &f64| v.is_finite();
+        let tmin = p
+            .hours
+            .iter()
+            .copied()
+            .filter(fin)
+            .fold(f64::INFINITY, f64::min);
+        let tmax = p
+            .hours
+            .iter()
+            .copied()
+            .filter(fin)
+            .fold(f64::NEG_INFINITY, f64::max);
+        let (tmin, tmax) = if tmax > tmin {
+            (tmin, tmax)
+        } else {
+            (0.0, 1.0)
+        };
+        let [mut lo, mut hi] = p.range;
+        if !(hi > lo) {
+            let mut vals: Vec<f64> = p.others.iter().flat_map(|o| o.iter().copied()).collect();
+            vals.extend(p.mean.iter().zip(p.sem).flat_map(|(m, e)| [m - e, m + e]));
+            vals.push(0.0);
+            lo = vals
+                .iter()
+                .copied()
+                .filter(fin)
+                .fold(f64::INFINITY, f64::min);
+            hi = vals
+                .iter()
+                .copied()
+                .filter(fin)
+                .fold(f64::NEG_INFINITY, f64::max);
+            if !(hi > lo) {
+                lo -= 1.0;
+                hi += 1.0;
+            }
+            let st = nice_step(hi - lo);
+            lo = (lo / st).floor() * st;
+            hi = (hi / st).ceil() * st;
+        }
+        let xs = |t: f64| x0 as f64 + (t - tmin) / (tmax - tmin) * wd as f64;
+        let ys = |v: f64| y0 as f64 + (hi - v.clamp(lo, hi)) / (hi - lo) * ht as f64;
+
+        // Zero line and marker
+        if lo < 0.0 && hi > 0.0 {
+            let y = ys(0.0).round() as i64;
+            cv.rect(x0, y, x0 + wd, y + 1, GREY);
+        }
+        if let Some(m) = mark_hours.filter(|m| *m >= tmin && *m <= tmax) {
+            let x = xs(m).round() as i64;
+            cv.rect(x - 1, y0 + 2, x + 2, y0 + ht - 2, RED);
+        }
+        // Standard error band, column by column
+        for i in 1..p.hours.len() {
+            let (ta, tb) = (p.hours[i - 1], p.hours[i]);
+            let (ma, mb, ea, eb) = (p.mean[i - 1], p.mean[i], p.sem[i - 1], p.sem[i]);
+            if ![ta, tb, ma, mb, ea, eb].iter().all(|v| v.is_finite()) {
+                continue;
+            }
+            let (xa, xb) = (xs(ta), xs(tb));
+            for px in xa.round() as i64..xb.round() as i64 {
+                let t = ((px as f64 + 0.5 - xa) / (xb - xa)).clamp(0.0, 1.0);
+                let (m, e) = (ma + t * (mb - ma), ea + t * (eb - ea));
+                let (ya, yb) = (ys(m + e).round() as i64, ys(m - e).round() as i64);
+                for py in ya..=yb {
+                    cv.blend(px, py, BLUE, 0.18);
+                }
+            }
+        }
+        // Lines: seedlings thin and grey, the mean thick and blue
+        let draw = |cv: &mut Canvas, v: &[f64], wdt: f64, c: Rgb| {
+            for i in 1..v.len().min(p.hours.len()) {
+                let (a, b) = (v[i - 1], v[i]);
+                if a.is_finite() && b.is_finite() {
+                    cv.line((xs(p.hours[i - 1]), ys(a)), (xs(p.hours[i]), ys(b)), wdt, c);
+                }
+            }
+        };
+        for o in &p.others {
+            draw(&mut cv, o, 1.5, [150, 150, 150]);
+        }
+        draw(&mut cv, p.mean, 3.5, BLUE);
+        cv.frame(x0 - 2, y0 - 2, x0 + wd + 2, y0 + ht + 2, 2, BLACK);
+
+        // Ticks
+        let step = hour_step(tmax - tmin);
+        let mut t = (tmin / step).ceil() * step;
+        while t <= tmax + 1e-9 {
+            let x = xs(t);
+            cv.rect(x as i64 - 1, y0 + ht - 10, x as i64 + 1, y0 + ht, BLACK);
+            cv.text(
+                &label(t),
+                x as f32,
+                (y0 + ht + 12) as f32,
+                fs,
+                Align::Middle,
+                Align::Start,
+                false,
+            );
+            t += step;
+        }
+        let st = nice_step(hi - lo);
+        let mut v = (lo / st).ceil() * st;
+        while v <= hi + 1e-9 * st {
+            let y = ys(v);
+            cv.rect(x0, y as i64 - 1, x0 + 10, y as i64 + 1, BLACK);
+            cv.text(
+                &label(v),
+                (x0 - 10) as f32,
+                y as f32,
+                fs,
+                Align::End,
+                Align::Middle,
+                false,
+            );
+            v += st;
+        }
+        cv.text(
+            "t (h)",
+            (x0 + wd / 2) as f32,
+            (y0 + ht + 50) as f32,
+            fs,
+            Align::Middle,
+            Align::Start,
+            false,
+        );
+        cv.text(
+            &p.ylabel,
+            (x0 - 85) as f32,
+            (y0 + ht / 2) as f32,
+            fs,
+            Align::Middle,
+            Align::Middle,
+            true,
+        );
+        let mut ty = 20.0;
+        for line in p.title.lines() {
+            cv.text(
+                line,
+                (x0 + wd / 2) as f32,
+                ty,
+                fs,
+                Align::Middle,
+                Align::Start,
+                false,
+            );
+            ty += 32.0;
+        }
+    }
+    cv.save(path)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -326,5 +588,8 @@ mod tests {
         assert_eq!(jet(1.0), [128, 0, 0]);
         assert_eq!(label(0.30000000000000004), "0.3");
         assert_eq!(label(8.0), "8");
+        assert_eq!(diverging(0.5), WHITE);
+        assert_eq!(nice_step(37.0), 5.0);
+        assert_eq!(nice_step(0.8), 0.1);
     }
 }

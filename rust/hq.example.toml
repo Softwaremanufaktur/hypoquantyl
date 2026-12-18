@@ -63,6 +63,17 @@ nlc = true                        # non-linear constraint
 lb = [0.0, 0.0, -500.0, 0.0]      # lower bounds of [vmax, k, x0, n]
 ub = [6.0, 0.05, 200.0, 0.5]      # upper bounds
 
+[bending]
+# Bending of each seedling from its midlines; switch each part on or off.
+tip_angle = true     # angle of the straight part below the hook, per frame
+curvature = true     # curvature along the hypocotyl over time, as a map
+skip_mm = 0.5        # the straight part starts this far below the apex...
+length_mm = 0.5      # ...and is this long [mm along the midline]
+positive = "right"   # angles and curvature are + towards this side of the image
+smooth_mm = 0.1      # smoothing along the midline before the curvature [0: none]
+smooth_frames = 1    # moving average of the curvature map over frames [1: none]
+points = 200         # points along the midline in the curvature maps
+
 [units]
 pix_per_mm = 184.5
 frm_per_hr = 0.08333  # hours per frame
@@ -70,4 +81,6 @@ frm_per_hr = 0.08333  # hours per frame
 [plot]
 velocity_range = [0.0, 0.3]  # mm / h
 regr_range = [0.0, 8.0]      # % / h
+tip_angle_range = [0.0, 0.0] # degrees [0, 0: from the values]
+curvature_range = [-100.0, 100.0] # degrees / mm
 blue_light_frame = 0         # frame to mark with a red line [0: none]

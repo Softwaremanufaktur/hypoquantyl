@@ -9,6 +9,7 @@
 //! documented defaults, and small differences in rounding can lead the search
 //! to a slightly different end point.
 
+pub mod bending;
 pub mod config;
 pub mod contour;
 pub mod curve;

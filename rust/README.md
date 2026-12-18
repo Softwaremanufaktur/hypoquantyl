@@ -16,6 +16,7 @@ parts plug into the MATLAB pipeline.
 | Finding seedlings, cropping | `imagePreprocessor`, `Experiment`/`Genotype`/`Seedling`/`Hypocotyl` classes | **done** (`src/prep.rs`); boxes, crops and masks match MATLAB exactly on the reference frames |
 | Flip fix, remapping onto the frame | `HypoQuantyl.m`, `flipSegmentation.m`, `getDomainInputs_remote.m` | **done** (`src/flipfix.rs`, `src/remap.rs`); remapping within 4e-13 px |
 | The whole pipeline without MATLAB | `HypoQuantyl.m`, `show_results.m` | **done**: `hq run` (`src/pipeline.rs`, `src/output.rs`, `src/plot.rs`) |
+| Bending: tip angle and curvature | new, not in MATLAB | **new** (`src/bending.rs`): in `hq run`, and `hq bending` for MATLAB |
 
 Tracking was done first because it takes most of the run time, and it does
 not need the trained models from `HQ.mat`.
@@ -136,6 +137,8 @@ For each genotype, `hq_output/<genotype>/` [next to the settings file] gets:
 | `velocity.csv`, `regr.csv` | the average maps in mm / h and % / h: a row per distance from the apex [first column, mm], a column per hour [first row] |
 | `velocity_sem.csv`, `regr_sem.csv` | their standard errors |
 | `lengths.csv` | midline length of each seedling in each frame [mm] |
+| `tip_angle.csv`, `tip_angle_relative.csv`, `tip_angle.png` | bending: the tip angle per frame [degrees], and its change since the first frame [see "Bending" below] |
+| `curvature.csv`, `curvature_sem.csv`, `curvature.png` | bending: the average curvature map [degrees / mm], a row per distance from the apex, a column per frame |
 | `results.json` + `results.bin` | everything else: boxes, midlines and contours on the frames, flip directions, tracked points, fits, the maps of each seedling |
 
 In MATLAB, `readmatrix('velocity.csv')` reads a table, and
@@ -155,6 +158,49 @@ own [HypoQuantyl.m tracks the first genotype only]. `exclude = [5]` under
 `[data]` leaves seedling 5 out of the average [`iex`]. The plot's length axis
 shows the real length the maps cover; show_results.m labels it 0 to 2 mm
 whatever it is.
+
+### Bending
+
+`[bending]` in the settings switches two measurements on or off [both on by
+default]; both come from the midline of each frame, so they cost almost no
+time:
+
+- **Tip angle** [`tip_angle = true`]: the direction of the straight part
+  below the apical hook, from `skip_mm` [0.5] to `skip_mm + length_mm` [1.0]
+  mm along the midline from the apex, fitted as a straight line. In degrees
+  from straight up; positive when the hypocotyl leans to the `positive`
+  side of the image [`"right"` or `"left"`]. `tip_angle.csv` has the angle
+  of each seedling in each frame with the mean, standard error and number
+  of seedlings; `tip_angle_relative.csv` the same minus each seedling's
+  first angle [the bending since the start]. `tip_angle.png` plots both
+  over time, the mean with its standard error as a band and each seedling
+  as a thin line.
+- **Curvature** [`curvature = true`]: how fast the direction turns along the
+  midline, in degrees per mm, at each distance from the apex and in each
+  frame: positive when, going up towards the apex, the hypocotyl turns to
+  the `positive` side, so the curvature added up over a stretch is the
+  change of angle over it. The midline is smoothed over `smooth_mm` [0.1]
+  first; `smooth_frames` averages over neighbouring frames. The maps run
+  from the apex down to the shortest midline of the averaged seedlings.
+  The hook shows as a strong curvature at the top.
+
+Seedlings in `exclude` stay out of the averages, but unlike velocity and
+REGR, seedlings that could not be tracked are kept: bending needs only the
+midlines. A frame without a midline [or with one too short] is NaN.
+
+Two things to know:
+
+- The upper and lower midlines are joined `hypocotyl_length` [250 px, 1.36
+  mm at 184.5 px/mm] below the top of the seedling. The join can show as a
+  small curvature stripe at that distance in every frame; it does not
+  touch the tip angle with the default 0.5 to 1.0 mm.
+- The upper segmentation was trained on upright seedlings. In a test with
+  a frame turned step by step, it held up to about 20 degrees of tilt and
+  failed at 22. Check strongly bent seedlings [`upper_score` per frame in
+  `results.json` shows such failures as very large values].
+
+In MATLAB, `R.bending.tip_angle.per_seedling` [seedlings x frames],
+`R.bending.curvature.average` and so on hold the same numbers.
 
 Not ported: the segmentation optimizer [`nopts > 0`] and the score that
 MATLAB recomputes for flip-fixed frames [the frame keeps the score of its

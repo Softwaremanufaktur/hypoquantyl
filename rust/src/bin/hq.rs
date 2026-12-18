@@ -23,6 +23,9 @@ Usage:
   hq segment <job.json> <result.json> [--threads N]
       Segment the upper and lower hypocotyl of every frame in the job, with
       the models export_for_rust.m wrote.
+  hq bending <job.json> <result.json>
+      Tip angle and curvature of each seedling from its midlines [the
+      [bending] part of hq run, for MATLAB].
   hq --version
 ";
 
@@ -40,6 +43,7 @@ fn run() -> Result<()> {
         Some("init") => init(&args[1..]),
         Some("track") => track(&args[1..]),
         Some("segment") => segment(&args[1..]),
+        Some("bending") => bending(&args[1..]),
         Some("--version") | Some("-V") => {
             println!("hq {}", env!("CARGO_PKG_VERSION"));
             Ok(())
@@ -50,6 +54,28 @@ fn run() -> Result<()> {
         }
         Some(other) => bail!("unknown command '{other}'\n\n{USAGE}"),
     }
+}
+
+fn bending(args: &[String]) -> Result<()> {
+    use hypoquantyl::bending::{analyse, job_output, BendingJob};
+    let [job, out] = args else {
+        bail!("bending needs a job file and a result file\n\n{USAGE}")
+    };
+    let t = Instant::now();
+    let txt = std::fs::read_to_string(job).with_context(|| format!("could not read {job}"))?;
+    let j: BendingJob =
+        serde_json::from_str(&txt).with_context(|| format!("{job} is not a bending job"))?;
+    let mids: Vec<Vec<Vec<[f64; 2]>>> = j.seedlings.iter().map(|s| s.midlines.clone()).collect();
+    let avg: Vec<bool> = j.seedlings.iter().map(|s| !s.exclude).collect();
+    let b = analyse(&mids, &avg, &j.params, j.pix_per_mm)?;
+    std::fs::write(out, serde_json::to_string(&job_output(&j, &b))?)
+        .with_context(|| format!("could not write {out}"))?;
+    eprintln!(
+        "hq bending: {} seedling(s) in {:.2} s",
+        j.seedlings.len(),
+        t.elapsed().as_secs_f64()
+    );
+    Ok(())
 }
 
 fn init(args: &[String]) -> Result<()> {

@@ -4,6 +4,7 @@
 //! of that script, so a settings file only needs the image folder. Names of
 //! the tracking and kinematics settings are the script's.
 
+use crate::bending::BendingParams;
 use crate::kinematics::{KinematicsParams, Units};
 use crate::tracking::TrackParams;
 use anyhow::{bail, Context, Result};
@@ -18,6 +19,7 @@ pub struct Config {
     pub segmentation: SegConfig,
     pub tracking: TrackConfig,
     pub kinematics: KinematicsParams,
+    pub bending: BendingParams,
     pub units: UnitsConfig,
     pub plot: PlotConfig,
 }
@@ -178,6 +180,10 @@ pub struct PlotConfig {
     /// Colour ranges of the velocity [mm / h] and REGR [% / h] maps
     pub velocity_range: [f64; 2],
     pub regr_range: [f64; 2],
+    /// Range of the tip angle charts [degrees; [0, 0]: from the values] and
+    /// colour range of the curvature map [degrees / mm]
+    pub tip_angle_range: [f64; 2],
+    pub curvature_range: [f64; 2],
     /// Frame to mark with a red line [fblu; 0: none]
     pub blue_light_frame: usize,
 }
@@ -187,6 +193,8 @@ impl Default for PlotConfig {
         PlotConfig {
             velocity_range: [0.0, 0.3],
             regr_range: [0.0, 8.0],
+            tip_angle_range: [0.0, 0.0],
+            curvature_range: [-100.0, 100.0],
             blue_light_frame: 0,
         }
     }
@@ -244,6 +252,7 @@ impl Config {
             .try_into()
             .context("a setting has the wrong kind of value")?;
         cfg.segmentation.force_flip()?;
+        cfg.bending.check()?;
         if cfg.tracking.first_frame == 0 {
             bail!("tracking.first_frame counts from 1");
         }

@@ -5,17 +5,23 @@
 //!   `velocity_sem.csv`, `regr_sem.csv`: the average maps in mm / h and
 //!   % / h, a row per distance from the apex, a column per hour
 //! - `lengths.csv`: midline length of each seedling in each frame [mm]
+//! - with `[bending]` on: `tip_angle.csv` and `tip_angle_relative.csv`
+//!   [degrees, a row per frame: mean, standard error, number of seedlings,
+//!   then each seedling], `tip_angle.png`, and `curvature.csv` and
+//!   `curvature_sem.csv` [degrees / mm, a row per distance from the apex, a
+//!   column per frame] with `curvature.png`
 //! - `results.json` + `results.bin`: everything else [boxes, midlines,
 //!   contours, tracked points, fits, maps per seedling], in the format of
 //!   export_for_rust.m: numbers sit in the .bin file [float64,
 //!   little-endian, column by column] and the JSON gives their size and
 //!   offset. `hqReadResults.m` reads both into MATLAB.
 
+use crate::bending::{Bending, Series};
 use crate::config::Config;
 use crate::kinematics::Units;
 use crate::matrix::Mat;
 use crate::pipeline::{GenotypeResult, Steps};
-use crate::plot::{figure, Axes, Panel};
+use crate::plot::{figure, line_figure, Axes, Colors, LinePanel, Panel};
 use anyhow::{Context, Result};
 use serde_json::{json, Value};
 use std::fmt::Write as _;
@@ -127,6 +133,170 @@ fn clean(name: &str) -> String {
     }
 }
 
+/// Tip angles per frame: mean, standard error, count, then each seedling.
+fn write_angle_csv(path: &Path, sr: &Series, per: &[(usize, &[f64])], u: &Units) -> Result<()> {
+    let mut s = String::from("frame,hours,mean_deg,sem_deg,n");
+    for (num, _) in per {
+        write!(s, ",seedling_{num}_deg").unwrap();
+    }
+    s.push('\n');
+    for f in 0..sr.mean.len() {
+        write!(
+            s,
+            "{},{:.4},{:.6},{:.6},{}",
+            f + 1,
+            f as f64 * u.frm_per_hr,
+            sr.mean[f],
+            sr.sem[f],
+            sr.n[f]
+        )
+        .unwrap();
+        for (_, v) in per {
+            write!(s, ",{:.6}", v.get(f).copied().unwrap_or(f64::NAN)).unwrap();
+        }
+        s.push('\n');
+    }
+    std::fs::write(path, s).with_context(|| format!("could not write {}", path.display()))
+}
+
+/// Bending files and the `bending` part of results.json.
+fn write_bending(
+    cfg: &Config,
+    r: &GenotypeResult,
+    b: &Bending,
+    dir: &Path,
+    bin: &mut Bin,
+) -> Result<Value> {
+    let u = cfg.units.units();
+    let ttl = r.genotype.name.replace('_', " ");
+    let nfrm = r.genotype.frames.len();
+    let hours: Vec<f64> = (0..nfrm).map(|f| f as f64 * u.frm_per_hr).collect();
+    let numbers: Vec<usize> = r.seedlings.iter().map(|s| s.number).collect();
+    let side = if b.params.sign().unwrap_or(1.0) > 0.0 {
+        "right"
+    } else {
+        "left"
+    };
+    let mark = (cfg.plot.blue_light_frame > 0)
+        .then(|| (cfg.plot.blue_light_frame - 1) as f64 * u.frm_per_hr);
+    let mut out = json!({
+        "about": format!("tip_angle: degrees from straight up, + = leaning {side}, of the midline from skip_mm to skip_mm + length_mm below the apex; relative: minus each seedling's first value; a value per frame [hours]. curvature: degrees per mm, + = turning {side} going up, a row per distance from the apex [distance_mm], a column per frame. Averages over the seedlings in 'averaged'"),
+        "params": b.params,
+        "averaged": b.averaged.iter().map(|&i| numbers[i]).collect::<Vec<_>>(),
+        "hours": bin.nd(&[1, nfrm], hours.iter().copied()),
+    });
+    let series = |bin: &mut Bin, sr: &Series| {
+        json!({
+            "mean": bin.nd(&[1, sr.mean.len()], sr.mean.iter().copied()),
+            "sem": bin.nd(&[1, sr.sem.len()], sr.sem.iter().copied()),
+            "n": bin.nd(&[1, sr.n.len()], sr.n.iter().copied()),
+        })
+    };
+    // Seedlings x frames
+    let per_seedling = |bin: &mut Bin, rel: bool| {
+        let ns = b.seedlings.len();
+        let get = |i: usize, f: usize| {
+            let s = &b.seedlings[i];
+            let v = if rel {
+                &s.tip_angle_relative
+            } else {
+                &s.tip_angle
+            };
+            v.get(f).copied().unwrap_or(f64::NAN)
+        };
+        let vals: Vec<f64> = (0..nfrm)
+            .flat_map(|f| (0..ns).map(move |i| (i, f)))
+            .map(|(i, f)| get(i, f))
+            .collect();
+        bin.nd(&[ns, nfrm], vals)
+    };
+
+    if let (Some(abs), Some(rel)) = (&b.tip_angle, &b.tip_angle_relative) {
+        let per_abs: Vec<(usize, &[f64])> = numbers
+            .iter()
+            .zip(&b.seedlings)
+            .map(|(&n, s)| (n, &s.tip_angle[..]))
+            .collect();
+        let per_rel: Vec<(usize, &[f64])> = numbers
+            .iter()
+            .zip(&b.seedlings)
+            .map(|(&n, s)| (n, &s.tip_angle_relative[..]))
+            .collect();
+        write_angle_csv(&dir.join("tip_angle.csv"), abs, &per_abs, &u)?;
+        write_angle_csv(&dir.join("tip_angle_relative.csv"), rel, &per_rel, &u)?;
+        let others = |get: &dyn Fn(&crate::bending::SeedlingBending) -> &[f64]| -> Vec<&[f64]> {
+            b.averaged.iter().map(|&i| get(&b.seedlings[i])).collect()
+        };
+        line_figure(
+            &[
+                LinePanel {
+                    title: format!("Tip angle (deg, + = {side})\n{ttl}"),
+                    ylabel: "angle (deg)".into(),
+                    hours: &hours,
+                    mean: &abs.mean,
+                    sem: &abs.sem,
+                    others: others(&|s| &s.tip_angle[..]),
+                    range: cfg.plot.tip_angle_range,
+                },
+                LinePanel {
+                    title: format!("Change since the first frame (deg)\n{ttl}"),
+                    ylabel: "angle (deg)".into(),
+                    hours: &hours,
+                    mean: &rel.mean,
+                    sem: &rel.sem,
+                    others: others(&|s| &s.tip_angle_relative[..]),
+                    range: cfg.plot.tip_angle_range,
+                },
+            ],
+            mark,
+            &dir.join("tip_angle.png"),
+        )?;
+        out["tip_angle"] = json!({
+            "average": series(bin, abs),
+            "per_seedling": per_seedling(bin, false),
+        });
+        out["tip_angle_relative"] = json!({
+            "average": series(bin, rel),
+            "per_seedling": per_seedling(bin, true),
+        });
+    }
+
+    if let (Some(k), Some(ke)) = (&b.curvature, &b.curvature_sem) {
+        let dist = b.distance_mm();
+        write_map_csv(&dir.join("curvature.csv"), k, &dist, &hours)?;
+        write_map_csv(&dir.join("curvature_sem.csv"), ke, &dist, &hours)?;
+        figure(
+            &[Panel {
+                map: k,
+                title: format!("Curvature (deg / mm, + = {side})\n{ttl}"),
+                range: cfg.plot.curvature_range,
+                nticks: 5,
+                colors: Colors::Diverging,
+            }],
+            &Axes {
+                length_mm: b.curvature_length_mm,
+                hours_per_column: u.frm_per_hr,
+                first_column_hours: 0.0,
+                mark_column: cfg.plot.blue_light_frame,
+            },
+            &dir.join("curvature.png"),
+        )?;
+        let per: Vec<Value> = b
+            .seedlings
+            .iter()
+            .map(|s| s.curvature.as_ref().map_or(Value::Null, |m| bin.mat(m)))
+            .collect();
+        out["curvature"] = json!({
+            "average": bin.mat(k),
+            "sem": bin.mat(ke),
+            "n": b.curvature_n.as_ref().map_or(Value::Null, |m| bin.mat(m)),
+            "distance_mm": bin.nd(&[dist.len(), 1], dist.iter().copied()),
+            "per_seedling": per,
+        });
+    }
+    Ok(out)
+}
+
 /// Write every file of one genotype; returns its folder.
 pub fn write_genotype(cfg: &Config, r: &GenotypeResult, steps: &Steps) -> Result<PathBuf> {
     let dir = cfg.data.output.join(clean(&r.genotype.name));
@@ -153,17 +323,20 @@ pub fn write_genotype(cfg: &Config, r: &GenotypeResult, steps: &Steps) -> Result
                     title: format!("V (mm / h)\n{ttl}"),
                     range: cfg.plot.velocity_range,
                     nticks: 4,
+                    colors: Colors::Jet,
                 },
                 Panel {
                     map: &reg,
                     title: format!("REGR (% / h)\n{ttl}"),
                     range: cfg.plot.regr_range,
                     nticks: 5,
+                    colors: Colors::Jet,
                 },
             ],
             &Axes {
                 length_mm: st.lthr / u.pix_per_mm,
                 hours_per_column: u.frm_per_hr,
+                first_column_hours: u.frm_per_hr,
                 mark_column: cfg.plot.blue_light_frame,
             },
             &dir.join("velocity_regr.png"),
@@ -300,6 +473,11 @@ pub fn write_genotype(cfg: &Config, r: &GenotypeResult, steps: &Steps) -> Result
         })
         .collect();
 
+    let bending = match &r.bending {
+        Some(b) => write_bending(cfg, r, b, &dir, &mut bin)?,
+        None => Value::Null,
+    };
+
     let names: Vec<String> = r
         .genotype
         .frames
@@ -320,6 +498,7 @@ pub fn write_genotype(cfg: &Config, r: &GenotypeResult, steps: &Steps) -> Result
         "averaged": r.averaged,
         "first_tracked_frame": r.first_frame,
         "stats": stats,
+        "bending": bending,
         "seedlings": seedlings,
         "settings": serde_json::to_value(cfg)?,
         "seconds": steps.0.iter().map(|(n, s)| json!({"step": n, "seconds": s})).collect::<Vec<_>>(),

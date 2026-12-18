@@ -6,8 +6,10 @@
 //! segmented in the minority direction, put the midlines back onto the
 //! frames [getDomainInputs_remote], track the midline points from frame to
 //! frame and fit the growth curves [trackingToCondor], then average the
-//! velocity and REGR over the seedlings [averageTracking].
+//! velocity and REGR over the seedlings [averageTracking]. Then, if asked
+//! for, the bending of each seedling from its midlines [`crate::bending`].
 
+use crate::bending::{analyse as analyse_bending, Bending};
 use crate::config::Config;
 use crate::flipfix::{fix_frame, minority_frames};
 use crate::image::Image;
@@ -84,6 +86,8 @@ pub struct GenotypeResult {
     /// Seedling numbers in the average
     pub averaged: Vec<usize>,
     pub stats: Option<Stats>,
+    /// Tip angles and curvature [when bending.tip_angle or .curvature]
+    pub bending: Option<Bending>,
     /// First tracked frame [from 1]
     pub first_frame: usize,
     pub error: Option<String>,
@@ -435,6 +439,7 @@ impl<'a> Pipeline<'a> {
             seedlings: Vec::new(),
             averaged: Vec::new(),
             stats: None,
+            bending: None,
             first_frame: self.cfg.tracking.first_frame,
             error: None,
         };
@@ -543,6 +548,38 @@ impl<'a> Pipeline<'a> {
             }
         }
         steps.add("Tracking, velocity, REGR", t);
+
+        // Bending: every seedling with midlines, whether tracked or not
+        let bp = &self.cfg.bending;
+        if bp.any() && !res.seedlings.is_empty() {
+            let t = Instant::now();
+            let mids: Vec<Vec<Vec<[f64; 2]>>> = res
+                .seedlings
+                .iter()
+                .map(|s| s.frames.iter().map(|f| f.midline.clone()).collect())
+                .collect();
+            let avg: Vec<bool> = res
+                .seedlings
+                .iter()
+                .map(|s| !excl.contains(&s.number))
+                .collect();
+            match analyse_bending(&mids, &avg, bp, self.cfg.units.pix_per_mm) {
+                Ok(b) => {
+                    if let Some(ta) = &b.tip_angle {
+                        let n = ta.mean.iter().filter(|v| !v.is_nan()).count();
+                        log(&format!(
+                            "| {} | tip angle in {} of {} frames",
+                            g.name,
+                            n,
+                            g.frames.len()
+                        ));
+                    }
+                    res.bending = Some(b);
+                }
+                Err(e) => log(&format!("| {} | bending failed: {e:#}", g.name)),
+            }
+            steps.add("Bending", t);
+        }
         res
     }
 }
