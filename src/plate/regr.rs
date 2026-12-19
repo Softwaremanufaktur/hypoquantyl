@@ -6,7 +6,10 @@
 //! between them and the apex grows. Between frames `window` frames apart,
 //! the shift of each stretch of the profile [normalised cross-correlation
 //! of +-20 pixels, sub-pixel peak] is the distance it moved: divided by the
-//! time, the velocity away from the apex at that distance. REGR is how fast
+//! time, the velocity away from the apex at that distance. The shift is
+//! searched from -14 pixels up to 1.5 x how much the seedling typically
+//! grows between the two frames [at least 14, at most 80 pixels], so fast
+//! growers are matched as well as slow ones. REGR is how fast
 //! that velocity rises with distance [dv/ds, in % per hour]. A wrong apex
 //! shifts the whole profile, so it changes the velocity everywhere by the
 //! same amount but not the REGR.
@@ -18,6 +21,8 @@ use super::filters::{gauss1d, nanmedian, Gray};
 const HALF: usize = 20;
 const SEARCH: i64 = 14;
 const STEP: usize = 4;
+/// Largest shift searched for fast-growing seedlings [pixels]
+const MAX_REACH: i64 = 80;
 /// A match counts when its correlation is above this
 const MIN_CC: f64 = 0.5;
 
@@ -96,13 +101,15 @@ fn standardise(v: &[f64]) -> Vec<f64> {
 }
 
 /// Shift of `b` against `a` around position `s`: b(s + d) matches a(s).
-fn shift(a: &[f64], b: &[f64], s: usize) -> f64 {
+fn shift(a: &[f64], b: &[f64], s: usize, reach: i64) -> f64 {
     let (si, h) = (s as i64, HALF as i64);
-    if si - h < 0 || si + h + SEARCH >= b.len() as i64 || si + h >= a.len() as i64 {
+    // Shifts from -SEARCH to +reach, as far as b goes
+    let hi = reach.min(b.len() as i64 - 1 - si - h);
+    if si - h < 0 || hi < SEARCH || si + h >= a.len() as i64 {
         return f64::NAN;
     }
     let w = standardise(&a[s - HALF..=s + HALF]);
-    let cc: Vec<f64> = (-SEARCH..=SEARCH)
+    let cc: Vec<f64> = (-SEARCH..=hi)
         .map(|d| {
             let st = si + d - h;
             if st < 0 {
@@ -208,13 +215,25 @@ pub fn growth(
 ) -> SeedlingGrowth {
     let nf = profiles.len();
     let dt_h = window as f64 * hours_per_frame;
+    // Marks near the base move away from the apex by about as much as the
+    // hypocotyl grows between the two frames: search that far [and more],
+    // so fast-growing seedlings are matched too
+    let mut gains: Vec<f64> = (0..nf.saturating_sub(window))
+        .filter_map(|t| match (&profiles[t], &profiles[t + window]) {
+            (Some(a), Some(b)) => Some(b.len() as f64 - a.len() as f64),
+            _ => None,
+        })
+        .collect();
+    gains.sort_by(|a, b| a.total_cmp(b));
+    let gain = gains.get(gains.len() * 3 / 4).copied().unwrap_or(0.0).max(0.0);
+    let reach = ((1.5 * gain).ceil() as i64 + 6).clamp(SEARCH, MAX_REACH);
     let mut v = Vec::new();
     for t in 0..nf.saturating_sub(window) {
         let row = match (&profiles[t], &profiles[t + window]) {
             (Some(a), Some(b)) => {
                 let (a, b) = (highpass(a), highpass(b));
                 s.iter()
-                    .map(|&d| shift(&a, &b, d as usize) / dt_h)
+                    .map(|&d| shift(&a, &b, d as usize, reach) / dt_h)
                     .collect()
             }
             _ => vec![f64::NAN; s.len()],
@@ -316,8 +335,22 @@ mod tests {
         let f = |x: f64| (x * 0.9).sin() + 0.6 * (x * 0.37 + 1.0).sin() + 0.4 * (x * 1.7).cos();
         let a: Vec<f64> = (0..300).map(|i| f(i as f64)).collect();
         let b: Vec<f64> = (0..300).map(|i| f(i as f64 - 3.4)).collect();
-        let d = shift(&highpass(&a), &highpass(&b), 100);
+        let d = shift(&highpass(&a), &highpass(&b), 100, SEARCH);
         assert!((d - 3.4).abs() < 0.2, "shift {d}");
+    }
+
+    #[test]
+    fn finds_a_large_shift_with_more_reach() {
+        // A fast grower: the marks moved 31.3 pixels
+        let f = |x: f64| (x * 0.9).sin() + 0.6 * (x * 0.37 + 1.0).sin() + 0.4 * (x * 1.7).cos();
+        let a: Vec<f64> = (0..300).map(|i| f(i as f64)).collect();
+        let b: Vec<f64> = (0..300).map(|i| f(i as f64 - 31.3)).collect();
+        let (a, b) = (highpass(&a), highpass(&b));
+        // Out of the default reach: no match [NaN] or a wrong one
+        let near = (shift(&a, &b, 100, SEARCH) - 31.3).abs() < 1.0;
+        assert!(!near);
+        let d = shift(&a, &b, 100, 50);
+        assert!((d - 31.3).abs() < 0.3, "shift {d}");
     }
 
     #[test]

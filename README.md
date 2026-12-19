@@ -7,7 +7,9 @@ numbers the seedlings, follows them through the frames and measures:
 - **velocity and REGR along the hypocotyl** [KymoRod-like]: marks on the
   hypocotyl are matched between frames `window_hours` apart, which gives how
   fast each point moves away from the apex; the slope of that velocity is the
-  relative elemental growth rate [REGR, % / h];
+  relative elemental growth rate [REGR, % / h]. How far the marks are
+  searched for follows each seedling's own growth, so slow and fast growers
+  [e.g. long thin and short wide seedlings] work with the same settings;
 - **tip angle and curvature** over time;
 - **fitted curves** for each seedling and each group of seedlings [e.g. a
   genotype]: HypoQuantyl's growth curve through the velocity, and a
