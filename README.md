@@ -40,7 +40,9 @@ hq run plate.toml
 ```
 
 Relative paths in `plate.toml` are relative to the file. The results go to
-`output` [default `hq_plate_output`, next to `plate.toml`]. A 24-frame
+a subfolder of `output` named after the image folder [default
+`hq_plate_output`, next to `plate.toml`]: images in `.../sarah/tiff_Doro`
+give `hq_plate_output/tiff_Doro`. A 24-frame
 series of 3727 x 3062 photos takes about 30 s on 4 cores.
 
 The scale [`pix_per_mm`] matters for every number in mm: measure it on a

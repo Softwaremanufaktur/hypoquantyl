@@ -13,7 +13,8 @@
 [data]
 images = ""                 # folder with the frames, one photo per time point [name order]
 extension = "tif"           # extension of the frames [any letter case]
-output = "hq_plate_output"  # where the results go
+output = "hq_plate_output"  # results go to a subfolder named after the image folder,
+                            # e.g. images ".../tiff_Doro" -> hq_plate_output/tiff_Doro
 hours_per_frame = 1.0       # time between frames [hours]
 select = []                 # seedling numbers to analyse, e.g. [3, 4, 5, 7, 15, 45]; [] : all
 exclude = []                # seedling numbers to leave out

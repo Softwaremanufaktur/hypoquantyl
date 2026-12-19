@@ -263,6 +263,24 @@ impl PlateConfig {
         Ok(cfg)
     }
 
+    /// Folder the results of this run go to: `output`/<name of the image
+    /// folder>, e.g. images = ".../sarah/tiff_Doro" gives
+    /// hq_plate_output/tiff_Doro.
+    pub fn result_dir(&self) -> PathBuf {
+        let imgs = &self.data.images;
+        let name = imgs
+            .file_name()
+            .map(|n| n.to_os_string())
+            .or_else(|| {
+                // "." or ".." : the name of the folder it stands for
+                imgs.canonicalize()
+                    .ok()
+                    .and_then(|p| p.file_name().map(|n| n.to_os_string()))
+            })
+            .unwrap_or_else(|| "images".into());
+        self.data.output.join(name)
+    }
+
     pub fn parse(txt: &str) -> Result<Self> {
         let user: toml::Table = txt.parse().context("not a valid settings file")?;
         let known = toml::Table::try_from(PlateConfig::default())?;
@@ -726,5 +744,14 @@ mod tests {
             toml::Table::try_from(PlateConfig::default()).unwrap()
         );
         assert!(PlateConfig::parse("[detection]\nridge_percent = 9\n").is_err());
+    }
+
+    #[test]
+    fn results_go_to_a_folder_named_after_the_images() {
+        let mut c = PlateConfig::default();
+        c.data.images = PathBuf::from("/Users/me/hypo/sarah/tiff_Doro");
+        assert_eq!(c.result_dir(), PathBuf::from("hq_plate_output/tiff_Doro"));
+        c.data.images = PathBuf::from("/Users/me/hypo/sarah/tiff_Doro/");
+        assert_eq!(c.result_dir(), PathBuf::from("hq_plate_output/tiff_Doro"));
     }
 }

@@ -166,7 +166,7 @@ fn write_profile_csv(
 
 /// Write every file; returns the output folder.
 pub fn write_all(cfg: &PlateConfig, r: &PlateResult) -> Result<PathBuf> {
-    let dir = cfg.data.output.clone();
+    let dir = cfg.result_dir();
     std::fs::create_dir_all(&dir)
         .with_context(|| format!("could not make the output folder {}", dir.display()))?;
     let ppm = cfg.detection.pix_per_mm;
