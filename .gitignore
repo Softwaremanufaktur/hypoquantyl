@@ -1,6 +1,5 @@
-# Rust build output
-rust/private/
-rust/target/
+# Build output
+target/
 
 # macOS Finder files
 .DS_Store
