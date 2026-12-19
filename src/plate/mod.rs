@@ -166,6 +166,9 @@ pub struct PlateParams {
     pub extend_apex: bool,
     /// Contrast the line past the apex needs to be followed [noise units]
     pub extend_threshold: f64,
+    /// End each midline where the hypocotyl meets the root [seed coat or
+    /// where the line gets thinner]
+    pub cut_root: bool,
 }
 
 impl Default for PlateParams {
@@ -180,6 +183,7 @@ impl Default for PlateParams {
             min_length_mm: 2.0,
             extend_apex: false,
             extend_threshold: 0.7,
+            cut_root: true,
         }
     }
 }
@@ -552,7 +556,18 @@ pub fn run(cfg: &PlateConfig, log: &(dyn Fn(String) + Sync)) -> Result<PlateResu
         .collect();
 
     // 2. Tracking and numbers
-    let tracks = track::track(dets, cfg.tracking.max_shift_px, cfg.tracking.min_frames);
+    let mut tracks = track::track(dets, cfg.tracking.max_shift_px, cfg.tracking.min_frames);
+    if p.cut_root {
+        track::cut_at_junctions(&mut tracks, p.pix_per_mm);
+        let cut = tracks
+            .iter()
+            .filter(|t| t.frames.iter().flatten().any(|d| d.junction.is_some()))
+            .count();
+        log(format!(
+            "root-shoot junction found for {cut} of {} seedlings",
+            tracks.len()
+        ));
+    }
     log(format!(
         "{} seedlings followed through the frames",
         tracks.len()

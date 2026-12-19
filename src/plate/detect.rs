@@ -36,6 +36,8 @@ pub struct Detection {
     pub dy: f64,
     pub bg: f64,
     pub border: bool,
+    /// Where the hypocotyl meets the root [index into `path`], when seen
+    pub junction: Option<usize>,
     /// Why it was rejected ["" = kept]
     pub reject: String,
 }
@@ -338,7 +340,9 @@ pub fn detect(g0: &Gray, p: &PlateParams) -> Vec<Detection> {
                     ct = nc;
                 }
             }
-            Some(measure(pa, ext, wd, ct))
+            let mut d = measure(pa, ext, wd, ct);
+            d.junction = junction(&d.path, &d.width, d.ext, p.pix_per_mm);
+            Some(d)
         })
         .collect();
 
@@ -412,6 +416,77 @@ pub fn detect(g0: &Gray, p: &PlateParams) -> Vec<Detection> {
     out
 }
 
+/// Where the hypocotyl ends and the root begins [index into `path`, apex
+/// first], from the width along the stem below its middle: the seed coat
+/// [a short stretch much wider than the stem] or, without one, the point
+/// below which the line is clearly thinner [the root]. None when neither is
+/// clear [e.g. no root visible].
+pub fn junction(path: &[[f64; 2]], width: &[f64], ext: usize, ppm: f64) -> Option<usize> {
+    let p = &path[ext..];
+    let w = &width[ext..];
+    let n = p.len();
+    if n < 10 {
+        return None;
+    }
+    let mut s = vec![0.0];
+    for q in p.windows(2) {
+        s.push(
+            s.last().unwrap() + ((q[1][0] - q[0][0]).powi(2) + (q[1][1] - q[0][1]).powi(2)).sqrt(),
+        );
+    }
+    let len = s[n - 1];
+    if len < 3.0 * ppm {
+        return None;
+    }
+    let at = |f: f64| s.partition_point(|&v| v < f * len).min(n - 1);
+    let (i20, i40, i60) = (at(0.2), at(0.4), at(0.6));
+    // Stem width: the middle of the line [below the hook, above the root]
+    let stem = nanmedian(&w[i20..i60.max(i20 + 1)]);
+    if !(stem > 0.0) {
+        return None;
+    }
+    let ws = gauss1d(w, 2.0, true);
+    // Seed coat: the first stretch below the middle at least 1.6 x the stem
+    // width; its widest point
+    if let Some(a) = (i40..n).find(|&i| ws[i] > 1.6 * stem) {
+        let mut b = a;
+        while b + 1 < n && ws[b + 1] > 1.6 * stem {
+            b += 1;
+        }
+        let k = (a..=b).max_by(|&x, &y| ws[x].total_cmp(&ws[y])).unwrap();
+        return Some(ext + k);
+    }
+    // Root: the split below the middle that best divides the line into a
+    // wider and a thinner part, the thinner at least 1 mm long and under
+    // 0.75 x the stem width
+    let min_root = ppm;
+    let end = s.partition_point(|&v| v < len - min_root);
+    if end <= i40 {
+        return None;
+    }
+    let mut cs = vec![0.0];
+    for v in &ws[i20..] {
+        cs.push(cs.last().unwrap() + v);
+    }
+    let tot = cs[cs.len() - 1];
+    let m = (n - i20) as f64;
+    let mean = tot / m;
+    let mut best = (0.0, None);
+    for k in i40..end {
+        let n1 = (k - i20) as f64;
+        let n2 = m - n1;
+        let m1 = cs[k - i20] / n1;
+        let m2 = (tot - cs[k - i20]) / n2;
+        let gain = n1 * (m1 - mean).powi(2) + n2 * (m2 - mean).powi(2);
+        if m2 < m1 && gain > best.0 {
+            best = (gain, Some(k));
+        }
+    }
+    let k = best.1?;
+    let below = nanmedian(&w[k..]);
+    (below < 0.75 * stem).then_some(ext + k)
+}
+
 /// Features of a refined path.
 fn measure(path: Vec<[f64; 2]>, ext: usize, width: Vec<f64>, contrast: Vec<f64>) -> Detection {
     let n = path.len();
@@ -444,6 +519,51 @@ fn measure(path: Vec<[f64; 2]>, ext: usize, width: Vec<f64>, contrast: Vec<f64>)
         xres,
         bg: f64::NAN,
         border: false,
+        junction: None,
         reject: String::new(),
+    }
+}
+
+#[cfg(test)]
+mod junction_tests {
+    use super::*;
+
+    /// A straight vertical line, apex first, a point per pixel
+    fn line(n: usize) -> Vec<[f64; 2]> {
+        (0..n).map(|i| [i as f64, 100.0]).collect()
+    }
+
+    #[test]
+    fn finds_the_seed_coat() {
+        // 12 mm at 30 px / mm, stem 8 px wide, seed coat 20 px wide at 300
+        let p = line(360);
+        let w: Vec<f64> = (0..360)
+            .map(|i| {
+                if (292..308).contains(&i) {
+                    20.0
+                } else if i > 308 {
+                    5.0
+                } else {
+                    8.0
+                }
+            })
+            .collect();
+        let j = junction(&p, &w, 0, 30.0).unwrap();
+        assert!((292..308).contains(&j), "junction {j}");
+    }
+
+    #[test]
+    fn finds_where_the_root_gets_thinner() {
+        let p = line(360);
+        let w: Vec<f64> = (0..360).map(|i| if i < 280 { 8.0 } else { 5.0 }).collect();
+        let j = junction(&p, &w, 0, 30.0).unwrap();
+        assert!((275..=285).contains(&j), "junction {j}");
+    }
+
+    #[test]
+    fn no_root_no_junction() {
+        let p = line(360);
+        let w = vec![8.0; 360];
+        assert_eq!(junction(&p, &w, 0, 30.0), None);
     }
 }

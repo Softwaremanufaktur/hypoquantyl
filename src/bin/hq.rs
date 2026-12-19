@@ -94,13 +94,14 @@ fn run_plate(args: &[String]) -> Result<()> {
     let cfg = PlateConfig::load(std::path::Path::new(&file))?;
     let d = &cfg.detection;
     println!(
-        "hq: {:.2} pixels / mm, {} h per frame; ridge {} / {} percentile, contrast >= {} x median, apex extension {}",
+        "hq: {:.2} pixels / mm, {} h per frame; ridge {} / {} percentile, contrast >= {} x median, apex extension {}, root cut {}",
         d.pix_per_mm,
         cfg.data.hours_per_frame,
         d.ridge_percentile,
         d.ridge_low_percentile,
         d.min_contrast,
-        if d.extend_apex { format!("on [{}]", d.extend_threshold) } else { "off".into() }
+        if d.extend_apex { format!("on [{}]", d.extend_threshold) } else { "off".into() },
+        if d.cut_root { "on" } else { "off" }
     );
     println!(
         "Growth: {} | Bending: tip angle {} | curvature {} | select {:?} exclude {:?}",

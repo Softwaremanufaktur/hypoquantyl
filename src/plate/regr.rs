@@ -23,6 +23,12 @@ const SEARCH: i64 = 14;
 const STEP: usize = 4;
 /// Largest shift searched for fast-growing seedlings [pixels]
 const MAX_REACH: i64 = 80;
+/// Beyond the growth zone the velocity may spread by this fraction of
+/// itself [or the fixed limit, whichever is larger]
+const STEADY: f64 = 0.15;
+/// About how much a seedling should grow between the compared frames
+/// [pixels]: fast growers are compared over fewer frames
+const TARGET: f64 = 12.0;
 /// A match counts when its correlation is above this
 const MIN_CC: f64 = 0.5;
 
@@ -103,9 +109,10 @@ fn standardise(v: &[f64]) -> Vec<f64> {
 /// Shift of `b` against `a` around position `s`: b(s + d) matches a(s).
 fn shift(a: &[f64], b: &[f64], s: usize, reach: i64) -> f64 {
     let (si, h) = (s as i64, HALF as i64);
-    // Shifts from -SEARCH to +reach, as far as b goes
-    let hi = reach.min(b.len() as i64 - 1 - si - h);
-    if si - h < 0 || hi < SEARCH || si + h >= a.len() as i64 {
+    // Shifts from -SEARCH to +reach; all of them must fit in b [near its
+    // end a cut-short search would find a smaller, wrong shift]
+    let hi = reach;
+    if si - h < 0 || si + h + hi >= b.len() as i64 || si + h >= a.len() as i64 {
         return f64::NAN;
     }
     let w = standardise(&a[s - HALF..=s + HALF]);
@@ -151,6 +158,9 @@ pub struct SeedlingGrowth {
     pub regr_t: Vec<Vec<f64>>,
     /// Why it is left out of the averages ["" = fine]
     pub flag: String,
+    /// Frames between the two compared [shorter than the setting for fast
+    /// growers]
+    pub window: usize,
 }
 
 /// Distances from the apex [pixels] the velocity is measured at.
@@ -214,22 +224,40 @@ pub fn growth(
     ppm: f64,
 ) -> SeedlingGrowth {
     let nf = profiles.len();
-    let dt_h = window as f64 * hours_per_frame;
+    // How much the stem grows between frames `w` apart [pixels; median and
+    // upper quartile over the pairs of frames]
+    let gains = |w: usize| {
+        let mut x: Vec<f64> = (0..nf.saturating_sub(w))
+            .filter_map(|t| match (&profiles[t], &profiles[t + w]) {
+                (Some(a), Some(b)) => Some(b.len() as f64 - a.len() as f64),
+                _ => None,
+            })
+            .collect();
+        x.sort_by(|a, b| a.total_cmp(b));
+        let q = |f: f64| {
+            x.get((x.len() as f64 * f) as usize)
+                .copied()
+                .unwrap_or(0.0)
+                .max(0.0)
+        };
+        (q(0.5), q(0.75))
+    };
+    // Fast growers stretch their marks too much over a long window to match
+    // them: compare frames closer together, so they grow about TARGET pixels
+    // [at most `window` frames apart]
+    let per_frame = gains(window).0 / window as f64;
+    let w = if per_frame > 0.0 {
+        ((TARGET / per_frame).floor() as usize).clamp(1, window)
+    } else {
+        window
+    };
+    let dt_h = w as f64 * hours_per_frame;
     // Marks near the base move away from the apex by about as much as the
-    // hypocotyl grows between the two frames: search that far [and more],
-    // so fast-growing seedlings are matched too
-    let mut gains: Vec<f64> = (0..nf.saturating_sub(window))
-        .filter_map(|t| match (&profiles[t], &profiles[t + window]) {
-            (Some(a), Some(b)) => Some(b.len() as f64 - a.len() as f64),
-            _ => None,
-        })
-        .collect();
-    gains.sort_by(|a, b| a.total_cmp(b));
-    let gain = gains.get(gains.len() * 3 / 4).copied().unwrap_or(0.0).max(0.0);
-    let reach = ((1.5 * gain).ceil() as i64 + 6).clamp(SEARCH, MAX_REACH);
+    // hypocotyl grows between the two frames: search that far [and more]
+    let reach = ((1.5 * gains(w).1).ceil() as i64 + 6).clamp(SEARCH, MAX_REACH);
     let mut v = Vec::new();
-    for t in 0..nf.saturating_sub(window) {
-        let row = match (&profiles[t], &profiles[t + window]) {
+    for t in 0..nf.saturating_sub(w) {
+        let row = match (&profiles[t], &profiles[t + w]) {
             (Some(a), Some(b)) => {
                 let (a, b) = (highpass(a), highpass(b));
                 s.iter()
@@ -240,7 +268,10 @@ pub fn growth(
         };
         v.push(row);
     }
-    let mut g = SeedlingGrowth::default();
+    let mut g = SeedlingGrowth {
+        window: w,
+        ..Default::default()
+    };
     let present: Vec<&Vec<f64>> = v
         .iter()
         .filter(|r| r.iter().any(|x| x.is_finite()))
@@ -250,29 +281,44 @@ pub fn growth(
         g.v = v;
         return g;
     }
-    let total = present.len() * s.len();
+    // Distances this seedling has: those its stem reaches in nearly all
+    // frames [shorter stems, e.g. cut at the root, have fewer]. Distances
+    // only the late, longer stems reach would be measured only late, when
+    // growth may have slowed: their median over time would be too low
+    let mut lens: Vec<f64> = profiles.iter().flatten().map(|p| p.len() as f64).collect();
+    lens.sort_by(f64::total_cmp);
+    let reach_px = lens[lens.len() / 5] - (HALF as i64 + reach) as f64;
+    let m = s.partition_point(|&d| d < reach_px);
+    if m < 5 {
+        g.flag = "too short".into();
+        g.v = v;
+        return g;
+    }
+    let total = present.len() * m;
     let valid = present
         .iter()
-        .flat_map(|r| r.iter())
+        .flat_map(|r| r[..m].iter())
         .filter(|x| x.is_finite())
         .count();
-    let med: Vec<f64> = (0..s.len())
+    let med: Vec<f64> = (0..m)
         .map(|j| nanmedian(&v.iter().map(|r| r[j]).collect::<Vec<_>>()))
         .collect();
     // Quality: matches found, and a steady, positive velocity beyond the
     // growth zone [second half of the distances]
-    let tail = &med[med.len() / 2..];
+    let tail = &med[m / 2..];
     let tail_ok: Vec<f64> = tail.iter().copied().filter(|x| x.is_finite()).collect();
     let tm = nanmedian(tail);
     let tsd = if tail_ok.is_empty() {
         f64::NAN
     } else {
-        let m = tail_ok.iter().sum::<f64>() / tail_ok.len() as f64;
-        (tail_ok.iter().map(|x| (x - m).powi(2)).sum::<f64>() / tail_ok.len() as f64).sqrt()
+        let mu = tail_ok.iter().sum::<f64>() / tail_ok.len() as f64;
+        (tail_ok.iter().map(|x| (x - mu).powi(2)).sum::<f64>() / tail_ok.len() as f64).sqrt()
     };
     // The prototype's thresholds were 0.1 and 0.35 pixels / h at 30 pixels / mm
-    // [0.0033 and 0.0117 mm / h]; scaled here to pixels / h at this scale
-    let (min_v, max_sd) = (0.1 / 30.0 * ppm, 0.35 / 30.0 * ppm);
+    // [0.0033 and 0.0117 mm / h]; scaled here to pixels / h at this scale.
+    // Fast growers may wobble more: the spread may also be up to STEADY x
+    // their velocity
+    let (min_v, max_sd) = (0.1 / 30.0 * ppm, (0.35 / 30.0 * ppm).max(STEADY * tm));
     let mut why = Vec::new();
     if (valid as f64) <= 0.85 * total as f64 {
         why.push("few matches");
@@ -284,15 +330,39 @@ pub fn growth(
         why.push("unsteady");
     }
     g.flag = why.join("; ");
-    if let Some((vel, r)) = regr_of(&med, s, ppm) {
-        g.velocity = Some(vel);
-        g.regr = Some(r);
+    let pad = |x: Vec<f64>| {
+        let mut x = x;
+        x.resize(s.len(), f64::NAN);
+        x
+    };
+    if let Some((vel, r)) = regr_of(&med, &s[..m], ppm) {
+        g.velocity = Some(pad(vel));
+        g.regr = Some(pad(r));
     } else if g.flag.is_empty() {
         g.flag = "few matches".into();
     }
-    g.regr_t = v
+    // REGR over time on the common windows [`window` frames]: the mean of
+    // this seedling's shorter windows inside each
+    let sub: Vec<Vec<f64>> = v
         .iter()
-        .map(|row| regr_of(row, s, ppm).map_or(vec![f64::NAN; s.len()], |x| x.1))
+        .map(|row| regr_of(&row[..m], &s[..m], ppm).map_or(vec![f64::NAN; s.len()], |x| pad(x.1)))
+        .collect();
+    g.regr_t = (0..nf.saturating_sub(window))
+        .map(|t0| {
+            (0..s.len())
+                .map(|j| {
+                    let x: Vec<f64> = (t0..=t0 + window - w)
+                        .filter_map(|t| sub.get(t).map(|r| r[j]))
+                        .filter(|x| x.is_finite())
+                        .collect();
+                    if x.is_empty() {
+                        f64::NAN
+                    } else {
+                        x.iter().sum::<f64>() / x.len() as f64
+                    }
+                })
+                .collect()
+        })
         .collect();
     g.v = v;
     g

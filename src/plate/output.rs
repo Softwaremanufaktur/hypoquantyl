@@ -5,7 +5,8 @@
 //!   by `select` / `exclude`; dashed: not found in that frame, drawn from
 //!   the nearest frame]; `previews/`: the same for every frame
 //!   [`previews = true`]
-//! - `seedlings.csv`: each seedling's number, use and reason, frames found
+//! - `seedlings.csv`: each seedling's number, use and reason, frames found,
+//!   window of its growth measurement
 //! - `lengths.csv`: length of the detected midline per frame [mm; the stem
 //!   as found, not always the whole hypocotyl]
 //! - growth: `velocity.csv`, `regr.csv` [a row per distance from the apex:
@@ -182,10 +183,12 @@ pub fn write_all(cfg: &PlateConfig, r: &PlateResult) -> Result<PathBuf> {
 
     // Seedlings and lengths
     let mut s = String::from(
-        "seedling,group,use,reason,frames_found,apex_x_first,apex_y_first,apex_x_last,apex_y_last\n",
+        "seedling,group,use,reason,frames_found,apex_x_first,apex_y_first,apex_x_last,apex_y_last,window_hours\n",
     );
     let mut seeds = Vec::new();
-    for (t, u) in r.tracks.iter().zip(&r.uses) {
+    for ((t, u), g) in r.tracks.iter().zip(&r.uses).zip(&r.growth) {
+        // Time between the frames compared for its growth [hours]
+        let win = g.as_ref().map(|g| g.window as f64 * hpf);
         let first = t.frames.iter().flatten().next().unwrap();
         let last = t.frames.iter().rev().flatten().next().unwrap();
         let (use_s, why) = match u {
@@ -195,7 +198,7 @@ pub fn write_all(cfg: &PlateConfig, r: &PlateResult) -> Result<PathBuf> {
         };
         writeln!(
             s,
-            "{},{},{},{},{},{:.1},{:.1},{:.1},{:.1}",
+            "{},{},{},{},{},{:.1},{:.1},{:.1},{:.1},{}",
             t.number,
             cfg.groups.of(t.number).map(clean).unwrap_or_default(),
             use_s,
@@ -204,11 +207,13 @@ pub fn write_all(cfg: &PlateConfig, r: &PlateResult) -> Result<PathBuf> {
             first.path[0][1],
             first.path[0][0],
             last.path[0][1],
-            last.path[0][0]
+            last.path[0][0],
+            win.map(|w| format!("{w}")).unwrap_or_default()
         )
         .unwrap();
         seeds.push(json!({
             "number": t.number, "group": cfg.groups.of(t.number), "use": use_s, "reason": why, "frames_found": t.found(),
+            "window_hours": win,
         }));
     }
     write(&dir.join("seedlings.csv"), &s)?;

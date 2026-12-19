@@ -8,7 +8,8 @@
 //! from the top, left to right in each row, so the same images and
 //! settings always give the same numbers.
 
-use super::detect::Detection;
+use super::detect::{arc_len, Detection};
+use super::filters::nanmedian;
 
 /// One seedling through the frames: its detection in each frame [None
 /// where it was not found].
@@ -16,6 +17,53 @@ use super::detect::Detection;
 pub struct Track {
     pub number: usize,
     pub frames: Vec<Option<Detection>>,
+}
+
+/// End every midline of a seedling where its hypocotyl meets the root.
+/// The seed coat stays where it is on the agar, so the junction is the
+/// median of where it was seen; each frame's midline is cut at its point
+/// nearest to that [or at the frame's own junction when the line has moved
+/// away from it]. Seedlings whose junction was seen in too few frames keep
+/// their whole lines.
+pub fn cut_at_junctions(tracks: &mut [Track], ppm: f64) {
+    for t in tracks {
+        let seen: Vec<[f64; 2]> = t
+            .frames
+            .iter()
+            .flatten()
+            .filter_map(|d| d.junction.map(|j| d.path[j]))
+            .collect();
+        if seen.len() < 3.max(t.found() / 4) {
+            for d in t.frames.iter_mut().flatten() {
+                d.junction = None;
+            }
+            continue;
+        }
+        let med = [
+            nanmedian(&seen.iter().map(|q| q[0]).collect::<Vec<_>>()),
+            nanmedian(&seen.iter().map(|q| q[1]).collect::<Vec<_>>()),
+        ];
+        for d in t.frames.iter_mut().flatten() {
+            let n = d.path.len();
+            let from = d.ext + (n - d.ext) / 3;
+            let near = (from..n)
+                .map(|i| (i, (d.path[i][0] - med[0]).hypot(d.path[i][1] - med[1])))
+                .min_by(|a, b| a.1.total_cmp(&b.1));
+            let k = match near {
+                Some((i, dist)) if dist <= ppm => Some(i),
+                _ => d.junction,
+            };
+            d.junction = k;
+            if let Some(k) = k {
+                if k + 1 >= d.ext + 10 && k + 1 < n {
+                    d.path.truncate(k + 1);
+                    d.width.truncate(k + 1);
+                    d.contrast.truncate(k + 1);
+                    d.length = arc_len(&d.path);
+                }
+            }
+        }
+    }
 }
 
 impl Track {

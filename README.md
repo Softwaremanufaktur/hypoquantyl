@@ -7,9 +7,12 @@ numbers the seedlings, follows them through the frames and measures:
 - **velocity and REGR along the hypocotyl** [KymoRod-like]: marks on the
   hypocotyl are matched between frames `window_hours` apart, which gives how
   fast each point moves away from the apex; the slope of that velocity is the
-  relative elemental growth rate [REGR, % / h]. How far the marks are
-  searched for follows each seedling's own growth, so slow and fast growers
-  [e.g. long thin and short wide seedlings] work with the same settings;
+  relative elemental growth rate [REGR, % / h]. The measurement adapts to
+  each seedling: fast growers are compared over fewer hours and searched
+  further, and its steadiness is judged relative to its speed, so slow and
+  fast growers [e.g. long thin and short wide seedlings] work with the same
+  settings. Each midline ends at the root-shoot junction [the seed coat, or
+  where the line gets thinner], so only the hypocotyl is measured;
 - **tip angle and curvature** over time;
 - **fitted curves** for each seedling and each group of seedlings [e.g. a
   genotype]: HypoQuantyl's growth curve through the velocity, and a
@@ -125,9 +128,10 @@ All are settings in `plate.toml`:
 | `detection.min_length_mm` | 2 | shortest hypocotyl |
 | `detection.extend_apex` | false | follow faint, bent tops past the apex |
 | `detection.extend_threshold` | 0.7 | how faint the top may be [higher stops sooner] |
+| `detection.cut_root` | true | end each midline at the root-shoot junction [seed coat, or where the line gets thinner] |
 | `tracking.max_shift_px` | 20 | largest move of a midline between frames |
 | `tracking.min_frames` | 0.5 | a seedling must be found in this fraction of the frames |
-| `growth.window_hours` | 4 | time between the frames compared |
+| `growth.window_hours` | 4 | time between the frames compared [at most: fast growers use less, see `seedlings.csv`] |
 | `growth.max_mm` | 12 | how far down from the apex |
 | `fit.apex_fraction` | 1 | largest fitted velocity at the apex, x vmax [1: no limit] |
 
@@ -163,7 +167,7 @@ and dot as decimal separator.
 |---|---|
 | `overview.png` | first and last frame, numbered midlines |
 | `previews/` | every frame with its midlines [`previews = true`] |
-| `seedlings.csv` | number, group, used or not and why, frames found, apex position |
+| `seedlings.csv` | number, group, used or not and why, frames found, apex position, hours between the frames compared for its growth |
 | `lengths.csv` | midline length [mm] per seedling and frame |
 | `velocity.csv`, `regr.csv`, `growth.png` | velocity [mm / h] and REGR [% / h] against the distance from the apex: mean, sem, n, each seedling |
 | `regr_map.csv`, `regr_map.png` | mean REGR over time and distance |
